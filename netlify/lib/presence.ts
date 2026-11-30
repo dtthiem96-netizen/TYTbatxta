@@ -22,6 +22,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import {
   LIVENESS_CHALLENGES,
   checkGeofence,
+  checkStationDevice,
   combineLevel,
   gpsSignals,
   parseLocation,
@@ -192,8 +193,14 @@ export async function verifyPresence(
     }
   }
 
-  // 4. Vị trí: vùng chấm công + dấu hiệu giả lập.
-  const geo = checkGeofence(security, location);
+  // 3b. Kiểm tra thiết bị có được phép tại điểm trạm của cán bộ không.
+  const stationCode = actor.employee?.stationCode || null;
+  if (device && String(device.status || "").toUpperCase() === "APPROVED") {
+    reasons.push(...checkStationDevice(security, stationCode, device.id, deviceHash));
+  }
+
+  // 4. Vị trí: vùng chấm công (ưu tiên GPS riêng của điểm trạm) + dấu hiệu giả lập.
+  const geo = checkGeofence(security, location, stationCode);
   reasons.push(...geo.reasons);
   const previous = employeeId
     ? await db

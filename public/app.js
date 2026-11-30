@@ -649,6 +649,14 @@ function onCmsAccountSelect(username) {
    đẩy về cuộc gọi mới làm trang hỏi lại ngay. */
 function startQueuePolling() {
   stopQueuePolling();
+  paintStationRingToggle();
+  requestCallNotificationPermission();
+  // Mở khoá âm thanh trong cú bấm đăng nhập để chuông kêu được về sau.
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (Ctx && !stationRingCtx) stationRingCtx = new Ctx();
+    if (stationRingCtx && stationRingCtx.state === 'suspended') stationRingCtx.resume().catch(() => {});
+  } catch (e) {}
   queuePollToken += 1;
   const token = queuePollToken;
   /* Hỏi ngắn theo nhịp (xem createStandbyPoller): một màn hình trực không còn
@@ -661,6 +669,202 @@ function startQueuePolling() {
   window.__standbyPollers.add(queuePollInterval);
 }
 
+/* ---------------------------------------------------------------------------
+   THÔNG BÁO CUỘC GỌI ĐẾN PHÒNG KHÁM ĐIỂM TRẠM
+
+   Trước đây Bảng điều khiển chỉ lặng lẽ thêm một dòng vào hàng đợi: cán bộ quay
+   đi làm việc khác là lỡ cuộc gọi. Nay có bốn lớp báo, tắt hết ngay khi ca đã
+   có người nhận:
+     1. Khung hàng đợi phát sáng nhấp nháy + dải "Có cuộc gọi đến" ghi rõ tên.
+     2. Chuông đổ lặp lại mỗi 3 giây (WebAudio, không cần tệp âm thanh). Đang
+        khám một ca khác thì chỉ "ting" một lần cho ca mới, tránh lọt vào micro.
+     3. Tiêu đề tab nháy "📞 Cuộc gọi đến" để thấy được cả khi đang ở tab khác.
+     4. Thông báo hệ điều hành (nếu cán bộ cho phép) khi trang đang bị ẩn.
+   Module Bác sĩ tuyến trên dùng cùng cơ chế cho ca điểm trạm chuyển lên.
+   --------------------------------------------------------------------------- */
+const RING_PREF_KEY = 'tyt-station-ring';
+let stationRingOn = (() => {
+  try { return localStorage.getItem(RING_PREF_KEY) !== 'off'; } catch (e) { return true; }
+})();
+let stationRingTimer = null;
+let stationRingCtx = null;
+let stationTitleTimer = null;
+let stationBaseTitle = '';
+let stationRingKnown = new Set();
+
+/** Các ca đang cần máy này nghe máy. */
+function ringingCalls() {
+  if (IS_DOCTOR_MODULE) {
+    return pendingCallQueue.filter(r => r && r.consultRequested && !(r.roomId === roomId && callActive));
+  }
+  return pendingCallQueue.filter(r => r && !r.hasDoctor && r.routingState !== 'ACCEPTED' && isCallForThisStation(r));
+}
+
+function playStationRingTone() {
+  if (!stationRingOn) return;
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!stationRingCtx || stationRingCtx.state === 'closed') stationRingCtx = new Ctx();
+    const ctx = stationRingCtx;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    // Hai nhịp "tít-tít" như chuông điện thoại: 880 Hz rồi 660 Hz.
+    [[0, 880], [0.18, 660], [0.6, 880], [0.78, 660]].forEach(([offset, freq]) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const t = ctx.currentTime + offset;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.3, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.18);
+    });
+  } catch (err) {
+    console.warn('Không phát được chuông báo cuộc gọi:', err && err.message);
+  }
+}
+
+function stopStationRing() {
+  if (stationRingTimer) { clearInterval(stationRingTimer); stationRingTimer = null; }
+  if (stationTitleTimer) {
+    clearInterval(stationTitleTimer);
+    stationTitleTimer = null;
+    if (stationBaseTitle) document.title = stationBaseTitle;
+  }
+}
+
+function startStationRing(count) {
+  // Tiêu đề tab nháy cả khi đã tắt tiếng chuông.
+  if (!stationTitleTimer) {
+    stationBaseTitle = document.title;
+    let on = false;
+    stationTitleTimer = setInterval(() => {
+      on = !on;
+      document.title = on ? `📞 (${ringingCalls().length || count}) Cuộc gọi đến` : stationBaseTitle;
+    }, 1000);
+  }
+  // Đang khám ca khác: không đổ chuông liên tục (tiếng chuông sẽ lọt vào micro).
+  if (callActive) {
+    if (stationRingTimer) { clearInterval(stationRingTimer); stationRingTimer = null; }
+    return;
+  }
+  if (stationRingTimer || !stationRingOn) return;
+  playStationRingTone();
+  stationRingTimer = setInterval(() => {
+    if (!stationRingOn || callActive) { clearInterval(stationRingTimer); stationRingTimer = null; return; }
+    playStationRingTone();
+  }, 3000);
+}
+
+function notifyNewCalls(fresh) {
+  if (!fresh.length) return;
+  const r = fresh[0];
+  const who = r.patientName || 'Bệnh nhân';
+  const text = IS_DOCTOR_MODULE
+    ? `Điểm trạm chuyển ca ${who} lên tuyến trên`
+    : `${who} đang gọi khám từ xa`;
+  if (callActive) playStationRingTone();
+  if (typeof window.showToast === 'function') window.showToast(text);
+  try {
+    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+      const n = new Notification(IS_DOCTOR_MODULE ? 'Ca chuyển tuyến trên' : 'Cuộc gọi khám từ xa', {
+        body: `${text}${r.symptoms ? ' - ' + r.symptoms : ''}`,
+        tag: 'tyt-call-' + r.roomId,
+        requireInteraction: true
+      });
+      n.onclick = () => { try { window.focus(); n.close(); } catch (e) {} };
+    }
+  } catch (e) { /* trình duyệt không cho tạo thông báo: đã có chuông và tiêu đề nháy */ }
+}
+
+/** Vẽ lại dải báo cuộc gọi đến và bật/tắt chuông theo hàng đợi mới nhất. */
+function updateIncomingCallAlert() {
+  const calls = ringingCalls();
+  const box = document.getElementById('station-queue-box');
+  const alertEl = document.getElementById('station-incoming-alert');
+  const textEl = document.getElementById('station-incoming-alert-text');
+  const subEl = document.getElementById('station-incoming-alert-sub');
+
+  const ids = new Set(calls.map(r => r.roomId));
+  const fresh = calls.filter(r => !stationRingKnown.has(r.roomId));
+  stationRingKnown = ids;
+
+  if (!calls.length) {
+    stopStationRing();
+    if (box) box.classList.remove('tele-ringing');
+    if (alertEl) alertEl.classList.add('hidden');
+    return;
+  }
+
+  const first = calls.slice().sort((a, b) => Number(a.since || 0) - Number(b.since || 0))[0];
+  const who = first.patientName || 'Bệnh nhân';
+  if (box) box.classList.add('tele-ringing');
+  if (alertEl) alertEl.classList.remove('hidden');
+  if (textEl) {
+    textEl.textContent = IS_DOCTOR_MODULE
+      ? (calls.length > 1 ? `${calls.length} ca điểm trạm chuyển lên` : `Điểm trạm chuyển ca: ${who}`)
+      : (calls.length > 1 ? `${calls.length} cuộc gọi đang chờ - ${who}` : `Cuộc gọi đến: ${who}`);
+  }
+  if (subEl) {
+    const waited = queueWaitedLabel(first.since);
+    subEl.textContent = (IS_DOCTOR_MODULE
+      ? `${first.consultRequestedBy ? 'Do ' + first.consultRequestedBy + ' chuyển. ' : ''}Bấm "Nhận lời mời hội chẩn" để vào phòng.`
+      : `${waited ? 'Đã chờ ' + waited + '. ' : ''}Bấm "Tiếp nhận cuộc gọi" để nghe máy.`);
+  }
+
+  /* Bảng điều khiển đang ẩn hoặc thu nhỏ (khung nổi không có cột hàng đợi) thì
+     mở lại cỡ thường khi có cuộc gọi MỚI, để cán bộ thấy và bấm nghe ngay. Đang
+     khám ca khác thì không giật màn hình. */
+  if (fresh.length && !IS_DOCTOR_MODULE && !callActive && window.TeleWin && typeof window.TeleWin.state === 'function') {
+    const st = window.TeleWin.state('modal-station-panel');
+    if (st === 'hidden' || st === 'min') {
+      try { window.TeleWin.set('modal-station-panel', 'normal'); } catch (e) {}
+    }
+  }
+
+  notifyNewCalls(fresh);
+  startStationRing(calls.length);
+}
+
+/** Nút chuông ở đầu khung hàng đợi. */
+function toggleStationRingSound() {
+  stationRingOn = !stationRingOn;
+  try { localStorage.setItem(RING_PREF_KEY, stationRingOn ? 'on' : 'off'); } catch (e) {}
+  paintStationRingToggle();
+  if (!stationRingOn) {
+    if (stationRingTimer) { clearInterval(stationRingTimer); stationRingTimer = null; }
+  } else {
+    playStationRingTone();
+    if (ringingCalls().length) startStationRing(ringingCalls().length);
+  }
+  if (typeof window.showToast === 'function') {
+    window.showToast(stationRingOn ? 'Đã bật chuông báo cuộc gọi đến.' : 'Đã tắt tiếng chuông (vẫn nháy khung và tiêu đề tab).');
+  }
+}
+
+function paintStationRingToggle() {
+  const icon = document.getElementById('station-ring-icon');
+  const btn = document.getElementById('station-ring-toggle');
+  if (icon) icon.className = stationRingOn ? 'fas fa-bell' : 'fas fa-bell-slash';
+  if (btn) {
+    btn.classList.toggle('text-emerald-300', stationRingOn);
+    btn.classList.toggle('text-slate-500', !stationRingOn);
+    btn.title = stationRingOn ? 'Chuông báo cuộc gọi đang BẬT - bấm để tắt tiếng' : 'Chuông báo cuộc gọi đang TẮT - bấm để bật';
+  }
+}
+
+/** Xin quyền thông báo hệ điều hành ngay trong cú bấm đăng nhập/bật trực. */
+function requestCallNotificationPermission() {
+  try {
+    if ('Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {});
+    }
+  } catch (e) {}
+}
+
 /** Dừng quét hàng đợi khi cán bộ đăng xuất khỏi Bảng điều khiển. */
 function stopQueuePolling() {
   if (queuePollInterval) {
@@ -669,6 +873,8 @@ function stopQueuePolling() {
   }
   queuePollInterval = null;
   queuePollToken += 1;
+  stopStationRing();
+  stationRingKnown = new Set();
 
   /* Rời sảnh trực ngay thay vì đợi bản ghi hết hạn: bác sĩ tuyến trên đăng xuất
      mà vẫn còn hiện "đang trực" thì điểm trạm sẽ mời hội chẩn vào chỗ trống. */
@@ -747,6 +953,8 @@ function updateQueueAcceptButton() {
     label.textContent = next.consultRequested
       ? `Điểm trạm mời hội chẩn - ${pName}`
       : `Tham gia hội chẩn - ${pName}`;
+  } else if (isMineToRejoin(next)) {
+    label.textContent = `Vào lại phòng khám - ${pName}`;
   } else {
     label.textContent = `Tiếp nhận cuộc gọi - ${pName}`;
   }
@@ -771,7 +979,11 @@ function queueStationCode(r) {
  * /api/signal nếu có ai gọi thẳng vào phòng của trạm khác.
  */
 function isCallForThisStation(r) {
-  if (IS_DOCTOR_MODULE) return true;
+  /* Người dân KHÔNG gọi thẳng lên tuyến trên. Module Bác sĩ tuyến trên chỉ thấy
+     ca mà cán bộ điểm trạm (hoặc Quản trị) đã bấm "Chuyển tuyến trên", cộng với
+     chính phòng bác sĩ đang ngồi. Máy chủ cũng chặn tài khoản chỉ có quyền tuyến
+     trên tự nhận một cuộc gọi chưa được chuyển (xem handleAccept). */
+  if (IS_DOCTOR_MODULE) return Boolean(r && (r.consultRequested || (r.roomId === roomId && callActive)));
   if (!stationCode) return false;
   if (queueStationCode(r) === stationCode) return true;
   // Trạm dự phòng: máy chủ đã chuyển chuông sang đây thì cán bộ ở đây được nhận.
@@ -830,12 +1042,30 @@ function nextPendingCall() {
   const waiting = pendingCallQueue
     .filter(r => !r.hasDoctor && r.routingState !== 'ACCEPTED')
     .filter(isCallForThisStation);
-  if (!waiting.length) return null;
+  if (!waiting.length) {
+    // Không còn ai chờ: nếu có ca CHÍNH cán bộ này đã nhận mà đang ở ngoài phòng
+    // (tải lại trang, lỡ đóng) thì nút nhanh dẫn vào lại đúng phòng đó.
+    return pendingCallQueue.find(r => isMineToRejoin(r)) || null;
+  }
 
   const escalated = waiting.filter(r => r.escalated || r.exhausted);
   if (escalated.length) return escalated.slice().sort(byWait)[0];
 
   return waiting.slice().sort(byWait)[0];
+}
+
+/** Ca đã do chính cán bộ đang đăng nhập tiếp nhận nhưng máy này chưa ở trong phòng. */
+function isMineToRejoin(r) {
+  if (IS_DOCTOR_MODULE || !r || r.routingState !== 'ACCEPTED') return false;
+  if (r.roomId === roomId && callActive) return false;
+  return Boolean(r.acceptedName) && String(r.acceptedName).trim() === String(operatorName || '').trim();
+}
+
+/** Ca đã có cán bộ KHÁC tiếp nhận - điểm trạm không bấm vào được nữa. */
+function isTakenByOther(r) {
+  if (IS_DOCTOR_MODULE || !r || r.routingState !== 'ACCEPTED') return false;
+  if (r.roomId === roomId && callActive) return false;
+  return !isMineToRejoin(r);
 }
 
 /** Nút "Tiếp nhận cuộc gọi" của khung "Cuộc gọi chờ từ Người dân". */
@@ -919,6 +1149,7 @@ async function refreshIncomingCallsQueue(wait) {
     .filter(r => r.roomId !== '__lobby__')
     .filter(isCallForThisStation);
   pendingCallQueue = rooms;
+  updateIncomingCallAlert();
 
   const countEl = document.getElementById('station-queue-count');
   const listEl = document.getElementById('station-queue-list');
@@ -971,6 +1202,8 @@ async function refreshIncomingCallsQueue(wait) {
         : '';
 
       const mode = queueCallMode(r);
+      const rejoin = isMineToRejoin(r);
+      const taken = isTakenByOther(r);
       const waited = queueWaitedLabel(r.since);
       // Thẻ xếp dọc: tên bệnh nhân, triệu chứng rồi tới nút tiếp nhận chiếm trọn
       // bề ngang. Cách xếp ngang trước đây làm nút bị đẩy khuất khỏi cột hẹp của
@@ -993,20 +1226,25 @@ async function refreshIncomingCallsQueue(wait) {
             </div>
           </div>
           <button type="button"
-            ${mode === 'joined' ? 'disabled' : `onclick="acceptPatientCall('${queueAttr(r.roomId)}', '${queueAttr(pName)}', '${queueAttr(r.symptoms || '')}', '${queueAttr(r.patientId || '')}')"`}
+            ${(mode === 'joined' || taken) ? 'disabled' : `onclick="acceptPatientCall('${queueAttr(r.roomId)}', '${queueAttr(pName)}', '${queueAttr(r.symptoms || '')}', '${queueAttr(r.patientId || '')}')"`}
             title="${mode === 'consult'
               ? `Vào chung phòng khám của ${queueText(pName)} cùng điểm trạm - không cắt ngang cuộc gọi đang diễn ra`
               : (mode === 'joined'
                   ? 'Đã có một bác sĩ tuyến trên khác trong phòng khám này'
+                  : taken ? `Cuộc gọi đã được ${queueText(r.acceptedName || 'cán bộ khác')} tiếp nhận`
+                  : rejoin ? `Quay lại phòng khám của ${queueText(pName)} mà chính bạn đã tiếp nhận`
                   : `Tiếp nhận cuộc gọi của ${queueText(pName)} - lúc này mới mở camera và micro`)}"
             class="${mode === 'current' ? 'bg-emerald-600 hover:bg-emerald-500'
               : mode === 'consult' ? 'bg-violet-600 hover:bg-violet-500'
-              : mode === 'joined' ? 'bg-slate-700 cursor-not-allowed opacity-70'
+              : (mode === 'joined' || taken) ? 'bg-slate-700 cursor-not-allowed opacity-70'
+              : rejoin ? 'bg-emerald-700 hover:bg-emerald-600'
               : 'bg-blue-600 hover:bg-blue-500'} w-full text-white font-bold px-3 py-2 rounded-lg text-[11px] transition flex items-center justify-center gap-1.5">
             <i class="fa-solid ${mode === 'consult' ? 'fa-user-doctor' : mode === 'joined' ? 'fa-user-check' : 'fa-headset'}"></i> ${
               mode === 'current' ? 'Đang kết nối'
               : mode === 'consult' ? (r.consultRequested ? 'Nhận lời mời hội chẩn' : 'Tham gia hội chẩn')
               : mode === 'joined' ? 'Đã có tuyến trên trong phòng'
+              : taken ? 'Đã có cán bộ tiếp nhận'
+              : rejoin ? 'Vào lại phòng khám'
               : 'Tiếp nhận cuộc gọi'}
           </button>
         </div>
@@ -1304,7 +1542,7 @@ function updateConsultInviteButton() {
   btn.disabled = !callActive || !roomId;
   btn.title = consultRequested
     ? `Đã mời bác sĩ tuyến trên${consultRequestedBy ? ' (' + consultRequestedBy + ')' : ''} - bấm để rút lời mời`
-    : 'Mời bác sĩ tuyến trên cùng vào phòng khám này để hội chẩn';
+    : 'Chuyển ca đang khám lên phòng khám tuyến trên (gửi kèm số BHYT/CCCD và sinh hiệu)';
   btn.classList.toggle('bg-violet-600', consultRequested);
   btn.classList.toggle('hover:bg-violet-500', consultRequested);
   btn.classList.toggle('animate-pulse', consultRequested);
@@ -1312,13 +1550,13 @@ function updateConsultInviteButton() {
   btn.classList.toggle('hover:bg-slate-700', !consultRequested);
 
   const label = document.getElementById('station-invite-doctor-label');
-  if (label) label.textContent = consultRequested ? 'Đã mời tuyến trên' : 'Mời bác sĩ tuyến trên';
+  if (label) label.textContent = consultRequested ? 'Đã chuyển tuyến trên' : 'Chuyển tuyến trên';
 }
 
 /** Bấm nút: chưa mời thì mời, đã mời thì rút lời mời. */
 async function inviteSuperiorDoctor() {
   if (!roomId || !callActive) {
-    showAlertBanner('Hãy tiếp nhận một cuộc gọi trước khi mời bác sĩ tuyến trên.');
+    showAlertBanner('Hãy tiếp nhận một cuộc gọi trước khi chuyển lên tuyến trên.');
     return;
   }
   const cancel = consultRequested;
@@ -1350,14 +1588,18 @@ async function inviteSuperiorDoctor() {
     }
     applyConsultState(data.consultRequested === true, data.consultRequested ? operatorName : '');
     if (cancel) {
-      appendChatMessage('Hệ thống', 'Đã rút lời mời hội chẩn tuyến trên.');
+      appendChatMessage('Hệ thống', 'Đã rút yêu cầu chuyển tuyến trên.');
     } else {
       appendChatMessage(
         'Hệ thống',
         data.notified
-          ? `Đã mời bác sĩ tuyến trên vào phòng khám (đã báo tới ${data.notified} thiết bị).`
-          : 'Đã mời bác sĩ tuyến trên vào phòng khám. Lời mời hiện trong hàng đợi của Module Bác sĩ tuyến trên.'
+          ? `Đã chuyển ca lên phòng khám tuyến trên (đã báo tới ${data.notified} thiết bị).`
+          : 'Đã chuyển ca lên phòng khám tuyến trên. Ca hiện trong hàng đợi của Module Bác sĩ tuyến trên.'
       );
+      /* Gửi luôn số BHYT/CCCD và sinh hiệu để bác sĩ tuyến trên vào phòng là có
+         đủ dữ liệu, cán bộ trạm không phải bấm thêm từng nút. */
+      try { if (patientIdCard) syncStationIdCard(); } catch (e) {}
+      Promise.resolve().then(() => sendVitalsToDoctor()).catch(() => {});
     }
   } catch (err) {
     applyConsultState(cancel, cancel ? operatorName : '');
@@ -5287,6 +5529,7 @@ window.acceptPatientCall = (roomIdArg, patientName, symptoms, patientIdCardValue
   acceptPatientCallImpl(roomIdArg, patientName, symptoms, patientIdCardValue)
     .catch(err => console.warn('Lỗi tiếp nhận cuộc gọi:', err && err.message));
 window.acceptNextPatientCall = acceptNextPatientCall;
+window.toggleStationRingSound = toggleStationRingSound;
 const inviteSuperiorDoctorImpl = inviteSuperiorDoctor;
 window.inviteSuperiorDoctor = () => inviteSuperiorDoctorImpl()
   .catch(err => console.warn('Lỗi mời hội chẩn tuyến trên:', err && err.message));

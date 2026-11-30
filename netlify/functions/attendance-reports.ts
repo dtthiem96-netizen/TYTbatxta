@@ -45,6 +45,7 @@ import {
   periodOf,
   periodStatus,
   publicShift,
+  requireAdmin,
   resolveActor,
   sortEmployees,
   str,
@@ -567,13 +568,21 @@ export default async (req: Request) => {
 
     switch (view) {
       case "timesheet":
+        requireAdmin(actor);
         return await handleTimesheet(actor, period, departmentId, employeeId);
       case "duty":
+        requireAdmin(actor);
         return await handleDuty(actor, period, departmentId, employeeId);
       case "combined":
+        requireAdmin(actor);
         return await handleCombined(actor, period, departmentId, employeeId);
-      case "detail":
-        return await handleDetail(actor, period, employeeId || actor.employee?.id || "");
+      case "detail": {
+        const targetId = employeeId || actor.employee?.id || "";
+        if (actor.role !== "ADMIN" && targetId !== actor.employee?.id) {
+          requireAdmin(actor);
+        }
+        return await handleDetail(actor, period, targetId);
+      }
       default:
         return json({ success: false, error: "Loại báo cáo không hợp lệ." }, 400);
     }

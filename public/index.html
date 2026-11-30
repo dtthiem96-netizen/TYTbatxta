@@ -317,6 +317,27 @@
         }
         /* Khung nổi hẹp: các khối phụ trợ được gấp lại, chỉ giữ hình ảnh và
            thanh điều khiển cuộc gọi để thao tác nhanh. */
+        /* KHUNG CAMERA PHÒNG KHÁM TỪ XA (điểm trạm, người dân, CMS, tuyến trên).
+           Khung cũ cao cố định 20rem nên hình bệnh nhân nhỏ, hai bên trống. Nay
+           cao theo màn hình (62% chiều cao, tối đa ~46rem) và ô hình của chính
+           mình (PiP) lớn theo tỉ lệ 16:9. Khung nổi (.tw-min) vẫn giữ 12rem. */
+        .tele-stage { height: clamp(20rem, 62vh, 46rem) !important; }
+        .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+        .tele-pip { width: clamp(9rem, 24%, 15rem) !important; height: auto !important; aspect-ratio: 16 / 9; }
+        @media (max-width: 640px) {
+            .tele-stage { height: max(15rem, 62vw) !important; }
+        }
+        @media (min-width: 1024px) {
+            .tele-span-6 { grid-column: span 6 / span 6; }
+        }
+        /* Bảng điều khiển điểm trạm rộng hơn khi ở dạng cửa sổ thường. */
+        #modal-station-panel.tele-wide:not(.tw-min):not(.tw-max) { max-width: min(1600px, 100%) !important; }
+        /* Cuộc gọi đến đang đổ chuông: khung hàng đợi phát sáng nhấp nháy. */
+        @keyframes teleRingGlow {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.0); border-color: rgb(16 185 129); }
+            50% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.35); border-color: rgb(110 231 183); }
+        }
+        .tele-ringing { animation: teleRingGlow 1.2s ease-in-out infinite; border-color: rgb(16 185 129) !important; }
         .tw-min [data-tw-hide-min] { display: none !important; }
         .tw-min .tw-grid { display: block !important; }
         .tw-min .tw-grid > * + * { margin-top: 0.75rem; }
@@ -2529,7 +2550,7 @@
             <div class="tw-grid tw-pad p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <!-- Màn hình Video chính -->
                 <div class="lg:col-span-2 space-y-4">
-                    <div class="tw-stage relative w-full h-80 bg-slate-900 rounded-2xl overflow-hidden border border-slate-800 flex items-center justify-center">
+                    <div class="tw-stage tele-stage relative w-full h-80 bg-slate-900 rounded-2xl overflow-hidden border border-slate-800 flex items-center justify-center">
                         <video id="patient-remote-video" autoplay playsinline class="w-full h-full object-contain"></video>
                         <div id="patient-video-placeholder" class="absolute inset-0 flex flex-col items-center justify-center bg-slate-900 text-slate-400 p-6 text-center">
                             <i class="fas fa-user-md text-6xl text-blue-500 mb-3 animate-bounce"></i>
@@ -2553,7 +2574,7 @@
                                 </div>
                             </div>
                         </div>
-                        <video id="patient-local-video" autoplay playsinline muted class="w-36 h-20 rounded-xl bg-slate-800 border-2 border-slate-700 shadow-xl absolute bottom-3 right-3 object-contain"></video>
+                        <video id="patient-local-video" autoplay playsinline muted class="tele-pip w-36 h-20 rounded-xl bg-slate-800 border-2 border-slate-700 shadow-xl absolute bottom-3 right-3 object-contain"></video>
                         <!-- Dải ô hình các đầu cầu còn lại của phòng khám ba bên;
                              bấm một ô để đưa đầu cầu đó lên khung hình lớn. -->
                         <div id="patient-peer-strip" class="hidden absolute top-3 right-3 flex flex-col gap-2 z-10"></div>
@@ -3266,7 +3287,7 @@
         </div>
 
         <!-- BẢNG ĐIỀU KHIỂN CÁN BỘ Y TẾ ĐIỂM TRẠM -->
-        <div id="modal-station-panel" class="ctrl-mode modal-content hidden bg-slate-950 text-white rounded-3xl w-full max-w-6xl mx-auto my-auto overflow-hidden shadow-2xl transform transition-all border border-slate-800">
+        <div id="modal-station-panel" class="tele-wide ctrl-mode modal-content hidden bg-slate-950 text-white rounded-3xl w-full max-w-6xl mx-auto my-auto overflow-hidden shadow-2xl transform transition-all border border-slate-800">
             <!-- Header -->
             <div class="bg-slate-900 px-4 sm:px-6 py-3 sm:py-4 flex flex-wrap justify-between items-center border-b border-slate-800 gap-3 sticky top-0 z-10">
                 <div class="flex items-center gap-3 min-w-0">
@@ -3362,18 +3383,34 @@
             <!-- KHU LÀM VIỆC 1: TRỰC KHÁM & HỘI CHẨN -->
             <div id="station-ws-live">
             <!-- Content Grid -->
-            <div class="tw-grid tw-pad p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
-                <!-- Cột trái: Hàng đợi cuộc gọi & Sinh hiệu bệnh nhân (4 col) -->
-                <div data-tw-hide-min class="lg:col-span-4 space-y-4">
+            <div class="tw-grid tw-pad p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <!-- Cột trái: Hàng đợi cuộc gọi, căn cước & nhập sinh hiệu (3 col).
+                     Thu hẹp từ 4 xuống 3 cột để nhường chỗ cho khung camera ở giữa. -->
+                <div data-tw-hide-min class="lg:col-span-3 space-y-3">
                     <!-- Hàng đợi cuộc gọi từ người dân -->
-                    <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-2">
-                        <div class="flex justify-between items-center">
-                            <h4 class="font-bold text-xs uppercase tracking-wider text-blue-400 flex items-center gap-1.5">
-                                <i class="fas fa-headset"></i> Cuộc gọi chờ từ Người dân
+                    <div id="station-queue-box" class="bg-slate-900 p-3 rounded-2xl border border-slate-800 space-y-2">
+                        <div class="flex justify-between items-center gap-2">
+                            <h4 id="station-queue-title" class="font-bold text-xs uppercase tracking-wider text-blue-400 flex items-center gap-1.5">
+                                <i class="fas fa-headset"></i> Cuộc gọi người dân
                             </h4>
-                            <span id="station-queue-count" class="text-[10px] bg-blue-900/80 text-blue-300 px-2 py-0.5 rounded-full font-bold">0 cuộc gọi</span>
+                            <span class="flex items-center gap-1.5 shrink-0">
+                                <!-- Bật/tắt chuông báo cuộc gọi đến (ghi nhớ trên máy này). -->
+                                <button type="button" id="station-ring-toggle" onclick="window.toggleStationRingSound()" title="Bật/tắt chuông báo cuộc gọi đến" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 flex items-center justify-center text-[11px] transition">
+                                    <i id="station-ring-icon" class="fas fa-bell"></i>
+                                </button>
+                                <span id="station-queue-count" class="whitespace-nowrap text-[10px] bg-blue-900/80 text-blue-300 px-2 py-0.5 rounded-full font-bold">0 cuộc gọi</span>
+                            </span>
                         </div>
-                        <div id="station-queue-list" class="space-y-2 max-h-56 overflow-y-auto pr-1">
+                        <!-- Thông báo cuộc gọi đến: hiện nổi bật kèm chuông đổ liên tục
+                             chừng nào còn người dân chờ mà chưa ai tiếp nhận. -->
+                        <div id="station-incoming-alert" class="hidden tele-ringing-alert rounded-xl border-2 border-emerald-500 bg-emerald-950/80 px-3 py-2 text-emerald-100">
+                            <div class="flex items-center gap-2 text-[12px] font-black">
+                                <i class="fas fa-phone-volume text-emerald-300 animate-pulse"></i>
+                                <span id="station-incoming-alert-text">Có cuộc gọi đến</span>
+                            </div>
+                            <div id="station-incoming-alert-sub" class="text-[10px] text-emerald-200/90 mt-0.5"></div>
+                        </div>
+                        <div id="station-queue-list" class="space-y-2 max-h-72 overflow-y-auto pr-1">
                             <div class="text-[11px] text-slate-400 italic">Hiện không có người dân nào đang gọi. Đang chờ kết nối...</div>
                         </div>
                         <!-- Nút tiếp nhận nhanh: nhận ngay cuộc gọi chờ lâu nhất đang đổ chuông
@@ -3393,82 +3430,81 @@
                          giấy tờ bệnh nhân mang tới rồi chuyển tiếp lên tuyến trên.
                          Số này được in vào Phiếu khám & Đơn thuốc (Mẫu số 01 -
                          TT 52/2017/TT-BYT) và lưu vào nhật ký cuộc gọi. -->
-                    <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-2">
+                    <div class="bg-slate-900 p-3 rounded-2xl border border-slate-800 space-y-2">
                         <div class="flex justify-between items-center gap-2">
                             <h4 class="font-bold text-xs uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
-                                <i class="fas fa-id-card"></i> Thông tin Căn cước công dân
+                                <i class="fas fa-id-card"></i> Số BHYT / CCCD
                             </h4>
                             <span id="station-idcard-source" class="text-[10px] bg-slate-800 text-slate-400 border border-slate-700 px-2 py-0.5 rounded-full font-bold">Chưa có dữ liệu</span>
                         </div>
-                        <div>
-                            <label class="block text-[10px] text-slate-400 mb-0.5" for="station-patient-idcard">Số thẻ BHYT hoặc số CCCD (người dân nhập)</label>
+                        <div class="flex gap-1.5">
+                            <label class="sr-only" for="station-patient-idcard">Số thẻ BHYT hoặc số CCCD (người dân nhập)</label>
                             <input type="text" id="station-patient-idcard" oninput="window.onStationIdCardInput()" inputmode="numeric" maxlength="32"
-                                placeholder="Chưa nhận được số căn cước từ người dân"
+                                placeholder="Chưa nhận được số từ người dân"
                                 title="Số căn cước công dân/thẻ BHYT do người dân tự nhập khi gọi. Cán bộ chỉ sửa khi đối chiếu giấy tờ thấy sai lệch."
-                                class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono font-bold text-cyan-200 tracking-wider focus:outline-none focus:border-cyan-500">
-                        </div>
-                        <p id="station-idcard-note" class="text-[10px] text-slate-400 leading-snug">
-                            Số do người dân tự nhập khi đăng ký khám. Cán bộ đối chiếu với thẻ BHYT/CCCD bệnh nhân mang tới trước khi in đơn thuốc.
-                        </p>
-                        <div class="grid grid-cols-2 gap-2">
+                                class="min-w-0 flex-1 bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono font-bold text-cyan-200 tracking-wider focus:outline-none focus:border-cyan-500">
                             <button type="button" onclick="window.copyStationIdCard()" title="Sao chép số căn cước để tra cứu trên cổng BHYT"
-                                class="bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 font-bold py-2 rounded-xl text-[11px] transition flex items-center justify-center gap-1.5">
-                                <i class="fas fa-copy"></i> Sao chép
+                                class="shrink-0 w-9 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 rounded-lg text-[11px] transition flex items-center justify-center">
+                                <i class="fas fa-copy"></i><span class="sr-only">Sao chép</span>
                             </button>
-                            <button type="button" onclick="window.syncStationIdCard()" title="Chuyển thông tin căn cước công dân sang màn hình bác sĩ tuyến trên"
-                                class="bg-cyan-700 hover:bg-cyan-600 text-white font-bold py-2 rounded-xl text-[11px] transition flex items-center justify-center gap-1.5">
-                                <i class="fas fa-share-from-square"></i> Chuyển tuyến trên
+                            <button type="button" onclick="window.syncStationIdCard()" title="Gửi số BHYT/CCCD sang màn hình bác sĩ tuyến trên đang hội chẩn"
+                                class="shrink-0 bg-cyan-700 hover:bg-cyan-600 text-white font-bold px-2.5 rounded-lg text-[11px] transition flex items-center justify-center gap-1">
+                                <i class="fas fa-share-from-square"></i> Gửi
                             </button>
                         </div>
+                        <p id="station-idcard-note" class="text-[10px] text-slate-500 leading-snug">
+                            Người dân tự nhập khi gọi. Đối chiếu với thẻ BHYT/CCCD trước khi in đơn thuốc.
+                        </p>
                     </div>
 
-                    <!-- Nhập nhanh chỉ số sinh hiệu -->
-                    <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3">
+                    <!-- Nhập nhanh chỉ số sinh hiệu: xếp 3 cột cho gọn, cán bộ nhập
+                         liền một mạch từ trên xuống mà không phải cuộn. -->
+                    <div class="bg-slate-900 p-3 rounded-2xl border border-slate-800 space-y-2">
                         <h4 class="font-bold text-xs uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
-                            <i class="fas fa-heartbeat"></i> Nhập nhanh Sinh hiệu Bệnh nhân
+                            <i class="fas fa-heartbeat"></i> Nhập nhanh Sinh hiệu
                         </h4>
                         <div class="space-y-2 text-xs">
-                            <div class="grid grid-cols-3 gap-2">
-                                <div class="col-span-2">
-                                    <label class="block text-[10px] text-slate-400 mb-0.5" for="patient-name">Họ và tên bệnh nhân</label>
-                                    <input type="text" id="patient-name" value="Nguyễn Văn B" placeholder="VD: Nguyễn Văn B" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 font-bold text-white focus:outline-none focus:border-amber-500">
-                                </div>
+                            <div>
+                                <label class="block text-[10px] text-slate-400 mb-0.5" for="patient-name">Họ và tên bệnh nhân</label>
+                                <input type="text" id="patient-name" value="Nguyễn Văn B" placeholder="VD: Nguyễn Văn B" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 font-bold text-white focus:outline-none focus:border-amber-500">
+                            </div>
+                            <div class="grid grid-cols-2 gap-2">
                                 <div>
                                     <label class="block text-[10px] text-slate-400 mb-0.5" for="patient-age">Tuổi</label>
                                     <input type="number" id="patient-age" value="45" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 font-bold text-white text-center focus:outline-none focus:border-amber-500">
                                 </div>
+                                <div>
+                                    <label class="block text-[10px] text-slate-400 mb-0.5" for="patient-gender">Giới tính</label>
+                                    <select id="patient-gender" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 font-bold text-white focus:outline-none focus:border-amber-500">
+                                        <option value="Nam">Nam</option>
+                                        <option value="Nữ">Nữ</option>
+                                    </select>
+                                </div>
                             </div>
-                            <div>
-                                <label class="block text-[10px] text-slate-400 mb-0.5" for="patient-gender">Giới tính</label>
-                                <select id="patient-gender" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 font-bold text-white focus:outline-none focus:border-amber-500">
-                                    <option value="Nam">Nam</option>
-                                    <option value="Nữ">Nữ</option>
-                                </select>
-                            </div>
-                            <div class="grid grid-cols-2 gap-2">
+                            <div class="grid grid-cols-3 gap-2">
                                 <div>
-                                    <label class="block text-[10px] text-slate-400 mb-0.5" for="vitals-bp-sys">Huyết áp Thu (mmHg)</label>
-                                    <input type="number" id="vitals-bp-sys" value="135" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-center font-bold text-white focus:outline-none focus:border-blue-500">
+                                    <label class="block text-[10px] text-slate-400 mb-0.5 truncate" for="vitals-bp-sys">HA thu (mmHg)</label>
+                                    <input type="number" id="vitals-bp-sys" value="135" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-1.5 py-1.5 text-center font-bold text-white focus:outline-none focus:border-blue-500">
                                 </div>
                                 <div>
-                                    <label class="block text-[10px] text-slate-400 mb-0.5" for="vitals-bp-dia">Huyết áp Trương (mmHg)</label>
-                                    <input type="number" id="vitals-bp-dia" value="85" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-center font-bold text-white focus:outline-none focus:border-blue-500">
+                                    <label class="block text-[10px] text-slate-400 mb-0.5 truncate" for="vitals-bp-dia">HA trương</label>
+                                    <input type="number" id="vitals-bp-dia" value="85" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-1.5 py-1.5 text-center font-bold text-white focus:outline-none focus:border-blue-500">
                                 </div>
                                 <div>
-                                    <label class="block text-[10px] text-slate-400 mb-0.5" for="vitals-hr">Nhịp tim (bpm)</label>
-                                    <input type="number" id="vitals-hr" value="82" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-center font-bold text-white focus:outline-none focus:border-blue-500">
+                                    <label class="block text-[10px] text-slate-400 mb-0.5 truncate" for="vitals-hr">Mạch (l/p)</label>
+                                    <input type="number" id="vitals-hr" value="82" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-1.5 py-1.5 text-center font-bold text-white focus:outline-none focus:border-blue-500">
                                 </div>
                                 <div>
-                                    <label class="block text-[10px] text-slate-400 mb-0.5" for="vitals-spo2">SpO2 (%)</label>
-                                    <input type="number" id="vitals-spo2" value="97" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-center font-bold text-white focus:outline-none focus:border-blue-500">
+                                    <label class="block text-[10px] text-slate-400 mb-0.5 truncate" for="vitals-spo2">SpO2 (%)</label>
+                                    <input type="number" id="vitals-spo2" value="97" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-1.5 py-1.5 text-center font-bold text-white focus:outline-none focus:border-blue-500">
                                 </div>
                                 <div>
-                                    <label class="block text-[10px] text-slate-400 mb-0.5" for="vitals-temp">Nhiệt độ (°C)</label>
-                                    <input type="text" id="vitals-temp" value="37.2" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-center font-bold text-white focus:outline-none focus:border-blue-500">
+                                    <label class="block text-[10px] text-slate-400 mb-0.5 truncate" for="vitals-temp">Nhiệt độ (°C)</label>
+                                    <input type="text" id="vitals-temp" value="37.2" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-1.5 py-1.5 text-center font-bold text-white focus:outline-none focus:border-blue-500">
                                 </div>
                                 <div>
-                                    <label class="block text-[10px] text-slate-400 mb-0.5" for="vitals-weight">Cân nặng (kg)</label>
-                                    <input type="text" id="vitals-weight" value="62" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-center font-bold text-white focus:outline-none focus:border-blue-500">
+                                    <label class="block text-[10px] text-slate-400 mb-0.5 truncate" for="vitals-weight">Cân nặng (kg)</label>
+                                    <input type="text" id="vitals-weight" value="62" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-1.5 py-1.5 text-center font-bold text-white focus:outline-none focus:border-blue-500">
                                 </div>
                             </div>
                             <div>
@@ -3476,35 +3512,15 @@
                                 <input type="text" id="patient-symptoms" placeholder="Sốt nhẹ, mệt mỏi, ho khan..." class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-blue-500">
                             </div>
                         </div>
-                        <button onclick="window.sendVitalsToDoctor()" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 rounded-xl text-xs transition shadow flex items-center justify-center gap-1.5">
-                            <i class="fas fa-paper-plane"></i> Đồng bộ Sinh hiệu lên màn hình khám
+                        <button onclick="window.sendVitalsToDoctor()" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2 rounded-xl text-xs transition shadow flex items-center justify-center gap-1.5">
+                            <i class="fas fa-paper-plane"></i> Đồng bộ sinh hiệu lên màn hình khám
                         </button>
-                    </div>
-
-                    <!-- Thẻ hiển thị sinh hiệu thực tế (tự đổi màu theo mức nguy hiểm) -->
-                    <div class="grid grid-cols-2 gap-2 text-xs">
-                        <div id="card-bp" class="bg-slate-900 p-2.5 rounded-xl border border-slate-800 text-center">
-                            <div class="text-[10px] text-slate-400">Huyết áp</div>
-                            <div id="display-bp" class="font-black text-sm text-white">135/85</div>
-                        </div>
-                        <div id="card-hr" class="bg-slate-900 p-2.5 rounded-xl border border-slate-800 text-center">
-                            <div class="text-[10px] text-slate-400">Nhịp tim</div>
-                            <div id="display-hr" class="font-black text-sm text-rose-400">82</div>
-                        </div>
-                        <div id="card-spo2" class="bg-slate-900 p-2.5 rounded-xl border border-slate-800 text-center">
-                            <div class="text-[10px] text-slate-400">SpO2</div>
-                            <div id="display-spo2" class="font-black text-sm text-emerald-400">97%</div>
-                        </div>
-                        <div id="card-temp" class="bg-slate-900 p-2.5 rounded-xl border border-slate-800 text-center">
-                            <div class="text-[10px] text-slate-400">Nhiệt độ</div>
-                            <div id="display-temp" class="font-black text-sm text-amber-400">37.2°C</div>
-                        </div>
                     </div>
                 </div>
 
-                <!-- Cột giữa: Màn hình Video Call Khám đa chiều & Điều khiển (5 col) -->
-                <div class="lg:col-span-5 space-y-4">
-                    <div class="tw-stage relative w-full h-80 bg-slate-900 rounded-2xl overflow-hidden border border-slate-800 flex items-center justify-center shadow-lg">
+                <!-- Cột giữa: Màn hình Video Call Khám đa chiều & Điều khiển (6 col) -->
+                <div class="tele-span-6 space-y-3">
+                    <div class="tw-stage tele-stage relative w-full h-80 bg-slate-900 rounded-2xl overflow-hidden border border-slate-800 flex items-center justify-center shadow-lg">
                         <video id="remote-video" autoplay playsinline class="w-full h-full object-contain hidden"></video>
                         <div id="remote-placeholder" class="flex flex-col items-center justify-center text-slate-400 p-6 text-center">
                             <i class="fas fa-user-md text-6xl text-blue-500 mb-3 animate-pulse"></i>
@@ -3539,7 +3555,7 @@
 
                         <!-- Luồng video cận cảnh của điểm trạm (PiP) -->
                         <div class="absolute bottom-3 right-3">
-                            <video id="local-video" autoplay playsinline muted class="w-36 h-20 rounded-xl bg-slate-800 border-2 border-slate-700 shadow-xl object-contain"></video>
+                            <video id="local-video" autoplay playsinline muted class="tele-pip w-36 h-20 rounded-xl bg-slate-800 border-2 border-slate-700 shadow-xl object-contain"></video>
                             <span id="pip-label" class="absolute bottom-1 left-1 bg-slate-950/85 text-[9px] font-bold text-blue-200 px-1.5 py-0.5 rounded border border-slate-700">Cam Toàn Cảnh</span>
                             <!-- Tấm che khi chưa gọi: camera/micro chỉ được mở sau khi bấm nút gọi. -->
                             <div id="local-media-idle" class="absolute inset-0 rounded-xl bg-slate-950/95 border-2 border-slate-700 flex flex-col items-center justify-center text-center px-1.5">
@@ -3550,6 +3566,28 @@
                     </div>
 
                     <p id="camera-status-text" class="text-[11px] text-slate-400 text-center font-medium">Camera &amp; micro đang TẮT - chỉ bật khi bắt đầu cuộc gọi khám từ xa.</p>
+
+                    <!-- Thẻ sinh hiệu thực tế (tự đổi màu theo mức nguy hiểm), đặt ngay dưới
+                         khung hình để cán bộ vừa nhìn bệnh nhân vừa thấy cảnh báo. -->
+                    <div class="grid grid-cols-4 gap-2 text-xs">
+                        <div id="card-bp" class="bg-slate-900 p-2.5 rounded-xl border border-slate-800 text-center">
+                            <div class="text-[10px] text-slate-400">Huyết áp</div>
+                            <div id="display-bp" class="font-black text-sm text-white">135/85</div>
+                        </div>
+                        <div id="card-hr" class="bg-slate-900 p-2.5 rounded-xl border border-slate-800 text-center">
+                            <div class="text-[10px] text-slate-400">Nhịp tim</div>
+                            <div id="display-hr" class="font-black text-sm text-rose-400">82</div>
+                        </div>
+                        <div id="card-spo2" class="bg-slate-900 p-2.5 rounded-xl border border-slate-800 text-center">
+                            <div class="text-[10px] text-slate-400">SpO2</div>
+                            <div id="display-spo2" class="font-black text-sm text-emerald-400">97%</div>
+                        </div>
+                        <div id="card-temp" class="bg-slate-900 p-2.5 rounded-xl border border-slate-800 text-center">
+                            <div class="text-[10px] text-slate-400">Nhiệt độ</div>
+                            <div id="display-temp" class="font-black text-sm text-amber-400">37.2°C</div>
+                        </div>
+                    </div>
+
 
                     <!-- Thanh điều khiển cuộc gọi -->
                     <div class="flex flex-wrap items-center justify-center gap-2 bg-slate-900 p-3 rounded-2xl border border-slate-800">
@@ -3575,8 +3613,8 @@
                              Người dân không phải gọi lại và mã phòng không đổi:
                              lời mời được ghi vào bản ghi phòng khám rồi gõ cửa
                              Web Push tới mọi tài khoản có quyền tuyến trên. -->
-                        <button onclick="window.inviteSuperiorDoctor()" id="station-invite-doctor-btn" title="Mời bác sĩ tuyến trên cùng vào phòng khám này để hội chẩn" class="hidden px-3 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold flex items-center gap-1.5 transition shadow border border-violet-700/60">
-                            <i class="fas fa-user-doctor"></i> <span id="station-invite-doctor-label">Mời bác sĩ tuyến trên</span>
+                        <button onclick="window.inviteSuperiorDoctor()" id="station-invite-doctor-btn" title="Chuyển ca đang khám lên phòng khám tuyến trên (chỉ cán bộ có tài khoản)" class="hidden px-3 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold flex items-center gap-1.5 transition shadow border border-violet-700/60">
+                            <i class="fas fa-user-doctor"></i> <span id="station-invite-doctor-label">Chuyển tuyến trên</span>
                         </button>
                         <button onclick="window.sendVitalsToDoctor()" title="Gửi chỉ số sinh hiệu" class="px-3 h-10 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 transition shadow">
                             <i class="fas fa-paper-plane"></i> Gửi sinh hiệu
@@ -3689,7 +3727,7 @@
                 </div>
 
                 <!-- Cột phải: Bảng hỗ trợ Lâm sàng, Chữ ký số & Trợ lý AI Co-Pilot (3 col) -->
-                <div data-tw-hide-min class="lg:col-span-3 space-y-4">
+                <div data-tw-hide-min class="lg:col-span-3 space-y-3">
                     <!-- Tính năng Chữ ký số & Chọn Bác sĩ tư vấn khám kê đơn -->
                     <div class="bg-slate-900 p-4 rounded-2xl border border-purple-900/60 space-y-3 bg-purple-950/20">
                         <div class="flex items-center justify-between">
@@ -4798,14 +4836,14 @@
                             <div class="tw-grid grid grid-cols-1 lg:grid-cols-3 gap-6">
                                 <!-- Luồng Video -->
                                 <div class="lg:col-span-2 space-y-4">
-                                    <div class="tw-stage relative w-full h-80 bg-slate-900 rounded-2xl overflow-hidden border border-slate-800 flex items-center justify-center">
+                                    <div class="tw-stage tele-stage relative w-full h-80 bg-slate-900 rounded-2xl overflow-hidden border border-slate-800 flex items-center justify-center">
                                         <video id="cms-remote-video" autoplay playsinline class="w-full h-full object-contain"></video>
                                         <div id="cms-video-placeholder" class="absolute inset-0 flex flex-col items-center justify-center bg-slate-900 text-slate-400 p-6 text-center">
                                             <i class="fas fa-hospital-user text-6xl text-slate-700 mb-3"></i>
                                             <h4 class="font-bold text-base text-slate-300 mb-1">Chưa tham gia cuộc gọi nào</h4>
                                             <p class="text-xs text-slate-500">Chọn một bệnh nhân trong danh sách đăng ký bên dưới để bắt đầu khám video trực tuyến.</p>
                                         </div>
-                                        <video id="cms-local-video" autoplay playsinline muted class="w-36 h-20 rounded-xl bg-slate-800 border-2 border-slate-700 shadow-xl absolute bottom-3 right-3 object-contain"></video>
+                                        <video id="cms-local-video" autoplay playsinline muted class="tele-pip w-36 h-20 rounded-xl bg-slate-800 border-2 border-slate-700 shadow-xl absolute bottom-3 right-3 object-contain"></video>
                                         <!-- Dải ô hình các đầu cầu còn lại của phòng đang khám -->
                                         <div id="cms-peer-strip" class="hidden absolute top-3 right-3 flex flex-col gap-2 z-10"></div>
                                         <span id="cms-peer-count-badge" class="hidden absolute top-3 left-3 bg-blue-950/90 text-blue-200 border border-blue-800 px-2.5 py-0.5 rounded-full font-bold text-[11px] z-10"><i class="fa-solid fa-users"></i> <span></span></span>
