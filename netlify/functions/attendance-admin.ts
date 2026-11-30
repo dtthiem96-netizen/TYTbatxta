@@ -141,8 +141,10 @@ import {
   getSettings,
   hasPermission,
   isBuiltinRole,
+  isSatOrSun,
   isValidDate,
   isValidPeriod,
+  isWeekendExcludedLeave,
   json,
   listHolidays,
   listRoles,
@@ -164,6 +166,7 @@ import {
   requirePermission,
   resolveActor,
   saveSetting,
+  seedVietnamHolidays,
   shiftHours,
   sortEmployees,
   str,
@@ -3376,9 +3379,146 @@ async function saveDutyLog(actor: ActorContext, body: Record<string, unknown>) {
   );
 }
 
-/** Quản trị/Phụ trách ghi trực tiếp một kỳ nghỉ cho cán bộ (đã duyệt sẵn). */
+/** Quản trị Admin bổ sung lượt chấm công hàng loạt cho nhiều cán bộ / nhiều ngày cùng lúc. */
+async function bulkSavePunch(actor: ActorContext, body: Record<string, unknown>) {
+  requireAdmin(actor);
+  const rawIds = Array.isArray(body.employeeIds) ? body.employeeIds : [];
+  const employeeIds = [...new Set(rawIds.map((x) => str(x)).filter(Boolean))];
+  if (!employeeIds.length) return json({ success: false, error: "Vui lòng chọn ít nhất một cán bộ." }, 400);
+  if (employeeIds.length > 200) return json({ success: false, error: "Tối đa 200 cán bộ trong một lần chấm hàng loạt." }, 400);
+
+  const fromDate = str(body.fromDate);
+  const toDate = str(body.toDate) || fromDate;
+  const rawDates = Array.isArray(body.dates) ? body.dates.map((d) => str(d)).filter(isValidDate) : [];
+  const skipWeekends = body.skipWeekends !== false;
+  const skipHolidays = body.skipHolidays !== false;
+
+  const settings = await getSettings();
+  const holidayMap = buildHolidayMap(await listHolidays());
+  const today = vnDate();
+
+  let dates: string[] = [];
+  if (rawDates.length) {
+    dates = [...new Set(rawDates)].sort();
+  } else {
+    if (!isValidDate(fromDate) || !isValidDate(toDate)) {
+      return json({ success: false, error: "Khoảng ngày chấm công không hợp lệ." }, 400);
+    }
+    if (toDate < fromDate) return json({ success: false, error: "Đến ngày phải sau hoặc bằng Từ ngày." }, 400);
+    let cursor = fromDate;
+    for (let guard = 0; guard < 62; guard++) {
+      const dt = classifyDay(cursor, holidayMap, settings.workHours);
+      const skip =
+        (skipWeekends && (isSatOrSun(cursor) || dt === "WEEKEND")) ||
+        (skipHolidays && dt === "HOLIDAY");
+      if (!skip && cursor <= today) dates.push(cursor);
+      if (cursor >= toDate) break;
+      cursor = addDays(cursor, 1);
+    }
+  }
+  if (!dates.length) return json({ success: false, error: "Không có ngày hợp lệ nào để chấm công (kiểm tra lại khoảng ngày và bộ lọc cuối tuần/lễ)." }, 400);
+  if (dates.some((d) => d > today)) return json({ success: false, error: "Không bổ sung lượt chấm cho ngày chưa tới." }, 400);
+
+  const rawEntries = Array.isArray(body.entries) ? (body.entries as Record<string, unknown>[]) : [];
+  const entries = rawEntries
+    .map((e) => ({
+      punchType: (str(e.punchType).toUpperCase() === "OUT" ? "OUT" : "IN") as "IN" | "OUT",
+      time: str(e.time),
+    }))
+    .filter((e) => TIME_RE.test(e.time));
+  if (!entries.length) {
+    return json({ success: false, error: "Vui lòng nhập ít nhất một mốc giờ hợp lệ (HH:MM)." }, 400);
+  }
+  if (entries.length > 6) return json({ success: false, error: "Tối đa 6 mốc giờ mỗi ngày." }, 400);
+
+  const reasonText = adjustReason(body);
+  const noteText = str(body.note).slice(0, 500);
+
+  const periods = [...new Set(dates.map((d) => periodOf(d)))];
+  for (const p of periods) await assertPeriodOpen(p);
+
+  const emps = await db.select().from(attEmployees).where(inArray(attEmployees.id, employeeIds));
+  const empById = new Map(emps.map((e) => [e.id, e]));
+
+  const security = await getSecurity();
+  const now = Date.now();
+  const requestedByName = actor.employee?.fullName || actor.user.name;
+
+  let created = 0;
+  let pendingCount = 0;
+  let skipped = 0;
+
+  for (const empId of employeeIds) {
+    const emp = empById.get(empId);
+    if (!emp) {
+      skipped += dates.length * entries.length;
+      continue;
+    }
+    if (actor.employee && actor.employee.id === empId) {
+      skipped += dates.length * entries.length;
+      continue;
+    }
+    for (const workDate of dates) {
+      for (const entry of entries) {
+        const change: AdminChange = {
+          target: "PUNCH",
+          operation: "CREATE",
+          employeeId: empId,
+          workDate,
+          originalId: null,
+          punchType: entry.punchType,
+          time: entry.time,
+          note: noteText,
+        };
+        if (security.fourEyes) {
+          const reqId = newId("req");
+          await db.insert(attRequests).values({
+            id: reqId,
+            kind: "ADMIN_ADJUST",
+            employeeId: empId,
+            targetDate: workDate,
+            payload: JSON.stringify({ ...change, requestedBy: actor.user.id, requestedByName }),
+            reason: reasonText,
+            status: "PENDING",
+            createdAt: now,
+            updatedAt: now,
+          });
+          pendingCount += 1;
+        } else {
+          await executeChange(change, {
+            reason: reasonText,
+            requestId: null,
+            requestedBy: actor.user.id,
+            requestedByName,
+            requestedAt: now,
+            approver: actor,
+            selfApproved: true,
+          });
+          created += 1;
+        }
+      }
+    }
+  }
+
+  await writeAudit(actor, {
+    entity: "punch",
+    entityId: "bulk",
+    action: "ADMIN_BULK_CREATE",
+    newValue: { employeeCount: employeeIds.length, dateCount: dates.length, entriesCount: entries.length, created, pendingCount, skipped },
+    reason: reasonText,
+  });
+
+  const message = security.fourEyes
+    ? `Đã tạo ${pendingCount} đề nghị bổ sung lượt chấm hàng loạt (chờ người duyệt thứ hai theo nguyên tắc bốn mắt).${skipped ? ` Bỏ qua ${skipped} lượt.` : ""}`
+    : `Đã bổ sung thành công ${created} lượt chấm công hàng loạt cho ${employeeIds.length} cán bộ (${dates.length} ngày).${skipped ? ` Bỏ qua ${skipped} lượt.` : ""}`;
+
+  return json({ success: true, created, pendingCount, skipped, pending: security.fourEyes, message });
+}
+
+/** Quản trị Admin ghi nhận mới HOẶC chỉnh sửa một kỳ nghỉ cho cán bộ (đã duyệt sẵn). */
 async function saveLeave(actor: ActorContext, body: Record<string, unknown>) {
-  requirePermission(actor, "leave.record");
+  requireAdmin(actor);
+  const id = str(body.id);
   const employeeId = str(body.employeeId);
   const employee = await assertCanManage(actor, employeeId);
   const settings = await getSettings();
@@ -3394,20 +3534,59 @@ async function saveLeave(actor: ActorContext, body: Record<string, unknown>) {
   const session = ["FULL", "MORNING", "AFTERNOON"].includes(str(body.session).toUpperCase())
     ? str(body.session).toUpperCase()
     : "FULL";
+  if (session !== "FULL" && fromDate !== toDate) {
+    return json({ success: false, error: "Nghỉ nửa ngày chỉ áp dụng cho một ngày." }, 400);
+  }
   const holidayMap = buildHolidayMap(await listHolidays());
+  const excludeWknd = isWeekendExcludedLeave(leaveType.code, settings.leaveTypes);
   let days = 0;
   let cursor = fromDate;
   for (let guard = 0; guard < 400; guard++) {
-    if (classifyDay(cursor, holidayMap, settings.workHours) === "WEEKDAY") days += 1;
+    if (classifyDay(cursor, holidayMap, settings.workHours) === "WEEKDAY" && !(excludeWknd && isSatOrSun(cursor))) {
+      days += 1;
+    }
     if (cursor >= toDate) break;
     cursor = addDays(cursor, 1);
   }
   if (session !== "FULL") days = settings.workHours.halfDayValue;
 
   const now = Date.now();
-  const id = newId("leave");
+  if (id) {
+    const existing = await db.select().from(attLeaves).where(eq(attLeaves.id, id));
+    if (!existing.length) return json({ success: false, error: "Không tìm thấy đơn nghỉ phép để sửa." }, 404);
+    await assertPeriodOpen(existing[0].fromDate);
+    await db
+      .update(attLeaves)
+      .set({
+        employeeId,
+        leaveType: leaveType.code,
+        fromDate,
+        toDate,
+        days,
+        session,
+        reason: str(body.reason) || existing[0].reason || "Quản trị cập nhật",
+        status: "APPROVED",
+        decidedBy: actor.user.id,
+        decidedByName: actor.employee?.fullName || actor.user.name,
+        decidedAt: now,
+        decisionNote: "Quản trị chỉnh sửa trực tiếp",
+        updatedAt: now,
+      })
+      .where(eq(attLeaves.id, id));
+    await writeAudit(actor, {
+      entity: "leave",
+      entityId: id,
+      action: "ADMIN_UPDATE",
+      oldValue: { leaveType: existing[0].leaveType, fromDate: existing[0].fromDate, toDate: existing[0].toDate, days: existing[0].days, session: existing[0].session },
+      newValue: { employee: employee.fullName, leaveType: leaveType.code, fromDate, toDate, days, session },
+    });
+    await notify(employeeId, "Cập nhật nghỉ phép", `${leaveType.name} (${fromDate} - ${toDate}, ${days} ngày) đã được Quản trị cập nhật.`, "LEAVE", id);
+    return json({ success: true, message: `Đã cập nhật nghỉ phép (${days} ngày ${leaveType.name.toLowerCase()}) cho ${employee.fullName}.`, id, days });
+  }
+
+  const newLeaveId = newId("leave");
   await db.insert(attLeaves).values({
-    id,
+    id: newLeaveId,
     employeeId,
     leaveType: leaveType.code,
     fromDate,
@@ -3426,12 +3605,55 @@ async function saveLeave(actor: ActorContext, body: Record<string, unknown>) {
   });
   await writeAudit(actor, {
     entity: "leave",
-    entityId: id,
+    entityId: newLeaveId,
     action: "ADMIN_CREATE",
     newValue: { employee: employee.fullName, leaveType: leaveType.code, fromDate, toDate, days },
   });
-  await notify(employeeId, "Ghi nhận nghỉ phép", `${leaveType.name} từ ${fromDate} đến ${toDate} đã được ghi nhận.`, "LEAVE", id);
-  return json({ success: true, message: `Đã ghi nhận ${days} ngày ${leaveType.name.toLowerCase()} cho ${employee.fullName}.`, id, days });
+  await notify(employeeId, "Ghi nhận nghỉ phép", `${leaveType.name} từ ${fromDate} đến ${toDate} đã được ghi nhận.`, "LEAVE", newLeaveId);
+  return json({ success: true, message: `Đã ghi nhận ${days} ngày ${leaveType.name.toLowerCase()} cho ${employee.fullName}.`, id: newLeaveId, days });
+}
+
+/** Quản trị Admin xoá một đơn nghỉ phép đã ghi nhận khi muốn thay đổi. */
+async function deleteLeave(actor: ActorContext, body: Record<string, unknown>) {
+  requireAdmin(actor);
+  const id = str(body.id);
+  if (!id) return json({ success: false, error: "Thiếu mã đơn nghỉ phép." }, 400);
+  const existing = await db.select().from(attLeaves).where(eq(attLeaves.id, id));
+  if (!existing.length) return json({ success: false, error: "Không tìm thấy đơn nghỉ phép." }, 404);
+  const leave = existing[0];
+  await assertPeriodOpen(leave.fromDate);
+  const employee = await assertCanManage(actor, leave.employeeId);
+  await db.delete(attLeaves).where(eq(attLeaves.id, id));
+  await writeAudit(actor, {
+    entity: "leave",
+    entityId: id,
+    action: "ADMIN_DELETE",
+    oldValue: { employee: employee.fullName, leaveType: leave.leaveType, fromDate: leave.fromDate, toDate: leave.toDate, days: leave.days },
+    reason: str(body.reason) || "Quản trị xoá đơn nghỉ phép",
+  });
+  await notify(leave.employeeId, "Xoá ghi nhận nghỉ phép", `Đơn nghỉ từ ${leave.fromDate} đến ${leave.toDate} đã được Quản trị xoá.`, "LEAVE", id);
+  return json({ success: true, message: `Đã xoá đơn nghỉ phép của ${employee.fullName}.` });
+}
+
+/** Tự động thêm danh mục ngày nghỉ lễ, Tết Việt Nam theo năm. */
+async function seedHolidaysVn(actor: ActorContext, body: Record<string, unknown>) {
+  requireAdmin(actor);
+  const year = num(body.year, Number(vnDate().slice(0, 4)));
+  if (year < 2020 || year > 2050) return json({ success: false, error: "Năm không hợp lệ (2020 - 2050)." }, 400);
+  const res = await seedVietnamHolidays(year, actor.user.id);
+  await writeAudit(actor, {
+    entity: "holiday",
+    entityId: `seed-vn-${year}`,
+    action: "SEED_VN_HOLIDAYS",
+    newValue: res,
+  });
+  return json({
+    success: true,
+    ...res,
+    message: res.added
+      ? `Đã tự động thêm ${res.added} kỳ nghỉ lễ, Tết năm ${year}${res.skipped ? ` (bỏ qua ${res.skipped} mục đã có)` : ""}.`
+      : `Tất cả ngày nghỉ lễ, Tết năm ${year} đã có sẵn trong danh mục.`,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -3726,6 +3948,8 @@ export default async (req: Request) => {
 
   try {
     const actor = await resolveActor(req);
+    // Chỉ tài khoản Admin mới được truy cập Quản trị hệ thống, Điều hành bộ phận, điều chỉnh công và duyệt đơn.
+    requireAdmin(actor);
     const url = new URL(req.url);
 
     if (req.method === "GET") {
@@ -3801,6 +4025,8 @@ export default async (req: Request) => {
         return await saveHoliday(actor, body);
       case "holiday_delete":
         return await deleteHoliday(actor, body);
+      case "holiday_seed_vn":
+        return await seedHolidaysVn(actor, body);
       case "settings_save":
         return await saveSettings(actor, body);
       case "seed_defaults":
@@ -3870,6 +4096,8 @@ export default async (req: Request) => {
       // Dữ liệu công
       case "punch_save":
         return await savePunch(actor, body);
+      case "punch_bulk_save":
+        return await bulkSavePunch(actor, body);
       case "punch_delete":
         return await deletePunch(actor, body);
       case "duty_log_save":
@@ -3878,6 +4106,8 @@ export default async (req: Request) => {
         return await saveDutyLog(actor, { ...body, operation: "VOID" });
       case "leave_save":
         return await saveLeave(actor, body);
+      case "leave_delete":
+        return await deleteLeave(actor, body);
 
       // Duyệt
       case "decide_request":

@@ -524,20 +524,20 @@
     { key: 'duty', label: 'Lịch trực tháng', short: 'Lịch trực', icon: 'fa-calendar-days', panel: 'ccViewDuty', title: 'Lịch trực tháng', roles: 'all' },
     { key: 'sheet', label: 'Bảng công của tôi', short: 'Bảng công', icon: 'fa-table-list', panel: 'ccViewSheet', title: 'Bảng công của tôi', roles: 'all' },
     { key: 'requests', label: 'Yêu cầu & nghỉ phép', short: 'Yêu cầu', icon: 'fa-file-signature', panel: 'ccViewRequests', title: 'Yêu cầu và đơn nghỉ phép', roles: 'all' },
-    { key: 'manage', label: 'Điều hành bộ phận', short: 'Điều hành', icon: 'fa-users-gear', panel: 'ccViewManage', title: 'Điều hành bộ phận', roles: 'manager' },
-    { key: 'reports', label: 'Báo cáo tháng', short: 'Báo cáo', icon: 'fa-file-excel', panel: 'ccViewReports', title: 'Báo cáo tháng', roles: 'all' },
-    { key: 'security', label: 'An toàn chấm công', short: 'An toàn', icon: 'fa-shield-halved', panel: 'ccViewSecurity', title: 'An toàn chấm công', roles: 'security' },
+    { key: 'manage', label: 'Điều hành bộ phận', short: 'Điều hành', icon: 'fa-users-gear', panel: 'ccViewManage', title: 'Điều hành bộ phận', roles: 'admin' },
+    { key: 'reports', label: 'Báo cáo tháng', short: 'Báo cáo', icon: 'fa-file-excel', panel: 'ccViewReports', title: 'Báo cáo tháng', roles: 'admin' },
+    { key: 'security', label: 'An toàn chấm công', short: 'An toàn', icon: 'fa-shield-halved', panel: 'ccViewSecurity', title: 'An toàn chấm công', roles: 'admin' },
     { key: 'admin', label: 'Quản trị hệ thống', short: 'Quản trị', icon: 'fa-sliders', panel: 'ccViewAdmin', title: 'Quản trị hệ thống', roles: 'admin' },
     { key: 'notifications', label: 'Thông báo', short: 'Thông báo', icon: 'fa-bell', panel: 'ccViewNotifications', title: 'Thông báo', roles: 'all' }
   ];
 
+  function isAdmin() { return S.role === 'ADMIN'; }
+
   function allowedViews() {
     return VIEWS.filter(function (v) {
       if (v.roles === 'all') return true;
-      if (v.roles === 'manager') return can('manage.view') || can('approvals.decide');
-      if (v.roles === 'admin') return allowedAdminTabs().length > 0;
-      if (v.roles === 'security') return canSecurity();
-      return true;
+      if (v.roles === 'admin') return isAdmin();
+      return isAdmin();
     });
   }
 
@@ -2105,7 +2105,17 @@
         }).join('');
 
       var rows = data.rows || [];
+      S.overviewRows = rows;
       var notPunched = data.notPunched || [];
+      var bulkToolbar = isAdmin()
+        ? '<div class="mb-3 flex flex-wrap items-center gap-2">' +
+          '<button type="button" data-cc-act="punch-bulk-add" class="px-3 py-1.5 bg-medical-600 hover:bg-medical-700 text-white rounded-lg text-xs font-semibold">' +
+          '<i class="fas fa-layer-group mr-1"></i>Bổ sung lượt chấm hàng loạt</button>' +
+          '<button type="button" data-cc-act="manage-select-all" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs">Chọn tất cả</button>' +
+          '<button type="button" data-cc-act="manage-select-unpunched" class="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-lg text-xs">Chọn người chưa chấm</button>' +
+          '<button type="button" data-cc-act="manage-select-none" class="px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-500 rounded-lg text-xs">Bỏ chọn</button>' +
+          '</div>'
+        : '';
       var notPunchedHtml = notPunched.length
         ? '<div class="mb-4 p-3 rounded-xl bg-red-50 border border-red-200">' +
           '<p class="text-sm font-bold text-red-800 mb-1"><i class="fas fa-user-clock mr-1"></i>Chưa chấm công hôm nay (' + notPunched.length + ' người)</p>' +
@@ -2117,8 +2127,9 @@
             '<i class="fas fa-circle-check mr-1"></i>Toàn bộ cán bộ trong tầm quản lý đã chấm công.</div>'
           : '');
 
-      el('ccManageTable').innerHTML = notPunchedHtml + (rows.length
-        ? '<table class="w-full text-sm min-w-[720px]"><thead><tr class="bg-slate-50 text-slate-600 text-xs uppercase">' +
+      el('ccManageTable').innerHTML = bulkToolbar + notPunchedHtml + (rows.length
+        ? '<table class="w-full text-sm min-w-[760px]"><thead><tr class="bg-slate-50 text-slate-600 text-xs uppercase">' +
+          (isAdmin() ? '<th class="px-2 py-2 text-center w-8">Chọn</th>' : '') +
           '<th class="px-2 py-2 text-left">Mã</th><th class="px-2 py-2 text-left">Họ và tên</th>' +
           '<th class="px-2 py-2 text-left">Bộ phận</th><th class="px-2 py-2">Giờ vào</th>' +
           '<th class="px-2 py-2">Giờ ra</th><th class="px-2 py-2 text-left">Tình trạng</th>' +
@@ -2132,6 +2143,7 @@
             if (r.onDuty) tags.push(badge(r.dutyCheckedIn ? 'Đang trực' : 'Có ca trực', 'bg-indigo-100 text-indigo-800'));
             if (!tags.length) tags.push(badge('Bình thường', 'bg-emerald-100 text-emerald-800'));
             return '<tr class="border-t border-slate-100">' +
+              (isAdmin() ? '<td class="px-2 py-2 text-center"><input type="checkbox" data-cc-bulk-emp="' + esc(r.employeeId) + '" data-punched="' + (r.punched ? '1' : '0') + '"></td>' : '') +
               '<td class="px-2 py-2 text-xs text-slate-500">' + esc(r.code) + '</td>' +
               '<td class="px-2 py-2 font-medium text-slate-800">' + esc(r.fullName) +
               (r.position ? '<span class="block text-[11px] text-slate-400">' + esc(r.position) + '</span>' : '') + '</td>' +
@@ -2139,9 +2151,9 @@
               '<td class="px-2 py-2 text-center tabular-nums">' + esc(r.firstIn || '—') + '</td>' +
               '<td class="px-2 py-2 text-center tabular-nums">' + esc(r.lastOut || '—') + '</td>' +
               '<td class="px-2 py-2"><div class="flex flex-wrap gap-1">' + tags.join(' ') + '</div></td>' +
-              '<td class="px-2 py-2 text-center">' +
+              '<td class="px-2 py-2 text-center whitespace-nowrap">' +
               '<button type="button" data-cc-act="employee-detail" data-id="' + esc(r.employeeId) +
-              '" class="text-xs text-medical-600 hover:underline">Xem chi tiết</button></td></tr>';
+              '" class="text-xs text-medical-600 hover:underline font-medium">Xem chi tiết công &amp; trực</button></td></tr>';
           }).join('') + '</tbody></table>'
         : emptyBox('Không có cán bộ nào trong tầm quản lý.'));
     }).catch(function (err) {
@@ -2263,6 +2275,7 @@
     S.detail = { employeeId: employeeId, period: wanted };
     openModal('Chi tiết chấm công', spinner(), null);
     api('reports', { query: { view: 'detail', period: wanted, employeeId: employeeId } }).then(function (data) {
+      S.detailData = data;
       var html = '<div class="flex flex-wrap items-center gap-2 mb-3">' +
         '<p class="font-bold text-slate-800">' + esc(data.employee.fullName) + '</p>' +
         '<span class="text-xs text-slate-500">' + esc(data.employee.code) + ' - ' + esc(data.employee.position) + '</span>' +
@@ -2295,10 +2308,10 @@
 
       html += '<h4 class="font-bold text-sm text-slate-700 mb-2">Ca trực</h4>';
       html += (data.duties || []).length
-        ? '<div class="overflow-x-auto mb-4"><table class="w-full text-xs min-w-[520px]">' +
+        ? '<div class="overflow-x-auto mb-4"><table class="w-full text-xs min-w-[560px]">' +
           '<thead><tr class="bg-slate-50 text-slate-500"><th class="px-2 py-1 text-left">Ngày</th><th class="px-2 py-1 text-left">Ca</th>' +
           '<th class="px-2 py-1">Loại ngày</th><th class="px-2 py-1">Nhận ca</th><th class="px-2 py-1">Kết ca</th>' +
-          '<th class="px-2 py-1">Giờ</th><th class="px-2 py-1">Trạng thái</th></tr></thead><tbody>' +
+          '<th class="px-2 py-1">Giờ</th><th class="px-2 py-1">Trạng thái</th>' + (isAdmin() ? '<th class="px-2 py-1">Thao tác</th>' : '') + '</tr></thead><tbody>' +
           data.duties.map(function (d) {
             return '<tr class="border-t border-slate-100">' +
               '<td class="px-2 py-1">' + esc(fmtDateVN(d.dutyDate)) + '</td>' +
@@ -2308,26 +2321,38 @@
               '<td class="px-2 py-1 text-center tabular-nums">' + esc(d.checkOut || '—') + '</td>' +
               '<td class="px-2 py-1 text-center">' + esc(fmtNum(d.hours)) + '</td>' +
               '<td class="px-2 py-1 text-center">' + esc(d.status === 'CANCELLED' ? 'Đã huỷ' : d.checkIn ? 'Đã nhận ca' : 'Chưa nhận ca') + '</td>' +
+              (isAdmin() ? '<td class="px-2 py-1 text-center whitespace-nowrap">' +
+                '<button type="button" data-cc-act="duty-log-edit" data-id="' + esc(d.assignmentId) + '" class="text-medical-600 hover:underline mr-2">Điều chỉnh</button>' +
+                (d.checkIn ? '<button type="button" data-cc-act="duty-log-void" data-id="' + esc(d.assignmentId) + '" class="text-red-600 hover:underline">Huỷ</button>' : '') +
+                '</td>' : '') +
               '</tr>';
           }).join('') + '</tbody></table></div>'
         : emptyBox('Không có ca trực nào trong kỳ.');
 
       html += '<h4 class="font-bold text-sm text-slate-700 mb-2">Nghỉ phép</h4>';
       html += (data.leaves || []).length
-        ? '<div class="space-y-1 mb-2">' + data.leaves.map(function (l) {
-          return '<p class="text-xs text-slate-600">' + esc(leaveTypeName(l.leaveType)) + ': ' +
-            esc(fmtDateVN(l.fromDate)) + ' - ' + esc(fmtDateVN(l.toDate)) + ' (' + esc(fmtNum(l.days)) + ' ngày) ' +
-            statusBadge(l.status) + '</p>';
+        ? '<div class="space-y-1.5 mb-2">' + data.leaves.map(function (l) {
+          return '<div class="flex flex-wrap items-center gap-2 text-xs text-slate-700 bg-slate-50 rounded-lg px-2.5 py-1.5">' +
+            '<span class="font-medium">' + esc(leaveTypeName(l.leaveType)) + '</span>: ' +
+            '<span>' + esc(fmtDateVN(l.fromDate)) + ' - ' + esc(fmtDateVN(l.toDate)) + ' (' + esc(fmtNum(l.days)) + ' ngày)</span> ' +
+            statusBadge(l.status) +
+            (isAdmin() ? '<span class="ml-auto flex gap-2">' +
+              '<button type="button" data-cc-act="leave-edit" data-id="' + esc(l.id) + '" class="text-medical-600 hover:underline font-medium">Sửa</button>' +
+              '<button type="button" data-cc-act="leave-delete" data-id="' + esc(l.id) + '" class="text-red-600 hover:underline font-medium">Xoá</button>' +
+              '</span>' : '') +
+            '</div>';
         }).join('') + '</div>'
         : emptyBox('Không có đơn nghỉ nào trong kỳ.');
 
-      if (can('timedata.edit') || can('leave.record')) {
+      if (isAdmin()) {
         html += '<div class="flex flex-wrap gap-2 pt-3 border-t border-slate-200 mt-3">' +
-          (can('timedata.edit') ? '<button type="button" data-cc-act="punch-add" data-id="' + esc(employeeId) + '" data-period="' + esc(wanted) +
-          '" class="px-3 py-1.5 bg-medical-600 text-white rounded-lg text-xs font-semibold">Bổ sung lượt chấm</button>' : '') +
-          (can('leave.record') ? '<button type="button" data-cc-act="leave-add" data-id="' + esc(employeeId) +
-          '" class="px-3 py-1.5 bg-amber-600 text-white rounded-lg text-xs font-semibold">Ghi nhận nghỉ phép</button>' : '') +
-          '<button type="button" data-cc-act="modal-cancel" class="px-3 py-1.5 bg-slate-100 rounded-lg text-xs">Đóng</button></div>';
+          '<button type="button" data-cc-act="punch-add" data-id="' + esc(employeeId) + '" data-period="' + esc(wanted) +
+          '" class="px-3 py-1.5 bg-medical-600 text-white rounded-lg text-xs font-semibold"><i class="fas fa-plus mr-1"></i>Bổ sung lượt chấm</button>' +
+          '<button type="button" data-cc-act="punch-bulk-add" data-id="' + esc(employeeId) + '" data-period="' + esc(wanted) +
+          '" class="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-semibold"><i class="fas fa-layer-group mr-1"></i>Chấm hàng loạt</button>' +
+          '<button type="button" data-cc-act="leave-add" data-id="' + esc(employeeId) +
+          '" class="px-3 py-1.5 bg-amber-600 text-white rounded-lg text-xs font-semibold"><i class="fas fa-calendar-plus mr-1"></i>Ghi nhận nghỉ phép</button>' +
+          '<button type="button" data-cc-act="modal-cancel" class="px-3 py-1.5 bg-slate-100 rounded-lg text-xs ml-auto">Đóng</button></div>';
       }
       el('ccModalBody').innerHTML = html;
     }).catch(function (err) {
@@ -2335,12 +2360,19 @@
     });
   }
 
-  /** Bổ sung / sửa một lượt chấm công (Quản trị và Phụ trách). */
-  function openPunchForm(employeeId, period) {
-    var defaultDate = (period || currentPeriod()) + '-01';
-    if (S.today && periodOfDate(S.today.today) === (period || currentPeriod())) defaultDate = S.today.today;
+  /** Bổ sung / sửa một lượt chấm công (chỉ Quản trị Admin). */
+  function openPunchForm(employeeId, period, defaultDateOverride) {
+    var defaultDate = defaultDateOverride || ((period || currentPeriod()) + '-01');
+    if (!defaultDateOverride && S.today && periodOfDate(S.today.today) === (period || currentPeriod())) defaultDate = S.today.today;
+    var empOptions = (S.employees && S.employees.length ? S.employees : (S.overviewRows || []).map(function (r) {
+      return { id: r.employeeId, fullName: r.fullName, code: r.code };
+    }));
+    var empField = employeeId ? '' : field('Cán bộ', select('employeeId', empOptions.map(function (e) {
+      return { value: e.id, label: e.fullName + (e.code ? ' (' + e.code + ')' : '') };
+    }), empOptions.length ? empOptions[0].id : ''));
     var html =
-      '<p class="text-xs text-slate-500 mb-3">Lượt chấm do Quản trị nhập được ghi nguồn riêng (ADMIN) và lưu vào lịch sử thao tác, để sau này đối chiếu được ai đã thêm số liệu này.</p>' +
+      '<p class="text-xs text-slate-500 mb-3">Lượt chấm do Quản trị Admin nhập được ghi nguồn riêng (ADMIN) và lưu vào lịch sử thao tác.</p>' +
+      empField +
       field('Ngày làm việc', input('workDate', defaultDate, 'date')) +
       '<div class="grid grid-cols-2 gap-3">' +
       field('Loại', select('punchType', [{ value: 'IN', label: 'Chấm vào' }, { value: 'OUT', label: 'Chấm ra' }], 'IN')) +
@@ -2352,50 +2384,219 @@
       submitRow('Lưu lượt chấm');
     openModal('Bổ sung lượt chấm công', html, function () {
       var v = modalValues();
+      var targetEmpId = employeeId || v.employeeId;
+      if (!targetEmpId) return toast('Vui lòng chọn cán bộ.', 'warn');
       if (String(v.reason || '').trim().length < 5) return toast('Nhập lý do điều chỉnh (tối thiểu 5 ký tự).', 'warn');
       api('admin', {
         body: {
-          action: 'punch_save', employeeId: employeeId, workDate: v.workDate,
+          action: 'punch_save', employeeId: targetEmpId, workDate: v.workDate,
           punchType: v.punchType, time: v.time, note: v.note, reason: v.reason
         }
       }).then(function (data) {
         toast(data.message, 'success');
-        openEmployeeDetail(employeeId, period);
+        if (S.view === 'reports') runReport();
+        if (S.view === 'manage') loadOverview();
+        if (employeeId) openEmployeeDetail(employeeId, period || periodOfDate(v.workDate));
+        else closeModal();
       }).catch(fail);
     });
   }
 
-  function openLeaveAdminForm(employeeId) {
-    var types = (S.settings && S.settings.leaveTypes) || [];
-    var today = S.today ? S.today.today : '';
+  /** Bổ sung lượt chấm công hàng loạt cho nhiều cán bộ và nhiều ngày cùng lúc (Admin). */
+  function openBulkPunchForm(preselectedIds, period) {
+    var today = S.today ? S.today.today : todayIso();
+    var p = period || currentPeriod();
+    var defaultFrom = (periodOfDate(today) === p) ? today : (p + '-01');
+    var defaultTo = (periodOfDate(today) === p) ? today : (p + '-' + String(daysInPeriod(p)).padStart(2, '0'));
+    if (defaultTo > today) defaultTo = today;
+    if (defaultFrom > today) defaultFrom = today;
+
+    var renderBulkModal = function (empList) {
+      var chosen = new Set(preselectedIds || []);
+      if (!chosen.size) {
+        qsa('input[data-cc-bulk-emp]:checked').forEach(function (cb) {
+          chosen.add(cb.getAttribute('data-cc-bulk-emp'));
+        });
+      }
+      var listHtml = '<div class="max-h-44 overflow-y-auto border border-slate-200 rounded-xl p-2 space-y-1 bg-slate-50">' +
+        empList.map(function (e) {
+          var eid = e.id || e.employeeId;
+          var checked = chosen.has(eid) ? ' checked' : '';
+          return '<label class="flex items-center gap-2 text-xs text-slate-700 px-1 py-0.5 hover:bg-white rounded cursor-pointer">' +
+            '<input type="checkbox" data-cc-bulk-modal-emp="' + esc(eid) + '"' + checked + '>' +
+            '<span class="font-medium">' + esc(e.fullName) + '</span>' +
+            '<span class="text-slate-400">(' + esc(e.code || '') + ')</span></label>';
+        }).join('') + '</div>';
+
+      var html =
+        '<p class="text-xs text-slate-500 mb-3">Thao tác bổ sung nhiều lượt chấm công cùng lúc cho các cán bộ đã chọn trong khoảng ngày.</p>' +
+        '<div class="mb-3">' +
+        '<div class="flex items-center justify-between mb-1">' +
+        '<label class="text-xs font-semibold text-slate-700">Chọn cán bộ áp dụng</label>' +
+        '<span class="flex gap-2 text-[11px]">' +
+        '<button type="button" data-cc-act="bulk-modal-all" class="text-medical-600 hover:underline">Chọn tất cả</button>' +
+        '<button type="button" data-cc-act="bulk-modal-none" class="text-slate-500 hover:underline">Bỏ chọn</button></span></div>' +
+        listHtml + '</div>' +
+        '<div class="grid grid-cols-2 gap-3">' +
+        field('Từ ngày', input('fromDate', defaultFrom, 'date')) +
+        field('Đến ngày', input('toDate', defaultTo, 'date')) + '</div>' +
+        '<div class="flex flex-wrap gap-4 mb-3">' +
+        checkbox('skipWeekends', 'Bỏ qua Thứ 7, Chủ nhật', true) +
+        checkbox('skipHolidays', 'Bỏ qua ngày nghỉ lễ, Tết', true) + '</div>' +
+        '<div class="p-3 bg-slate-50 rounded-xl border border-slate-200 mb-3">' +
+        '<p class="text-xs font-semibold text-slate-700 mb-2">Các mốc giờ chấm bổ sung mỗi ngày (để trống nếu không chấm mốc đó)</p>' +
+        '<div class="grid grid-cols-2 gap-2">' +
+        field('Vào sáng (IN)', input('t1', '07:30', 'time')) +
+        field('Ra sáng (OUT)', input('t2', '', 'time')) +
+        field('Vào chiều (IN)', input('t3', '', 'time')) +
+        field('Ra chiều (OUT)', input('t4', '17:00', 'time')) +
+        '</div></div>' +
+        field('Ghi chú', input('note', '', 'text')) +
+        field('Lý do điều chỉnh hàng loạt (bắt buộc)', textarea('reason', '', 2), 'Tối thiểu 5 ký tự.') +
+        submitRow('Thực hiện chấm hàng loạt');
+
+      openModal('Bổ sung lượt chấm công hàng loạt', html, function () {
+        var v = modalValues();
+        var ids = qsa('input[data-cc-bulk-modal-emp]:checked', el('ccModalBody')).map(function (n) {
+          return n.getAttribute('data-cc-bulk-modal-emp');
+        });
+        if (!ids.length) return toast('Vui lòng chọn ít nhất một cán bộ.', 'warn');
+        if (String(v.reason || '').trim().length < 5) return toast('Nhập lý do điều chỉnh (tối thiểu 5 ký tự).', 'warn');
+        var entries = [];
+        if (v.t1) entries.push({ punchType: 'IN', time: v.t1 });
+        if (v.t2) entries.push({ punchType: 'OUT', time: v.t2 });
+        if (v.t3) entries.push({ punchType: 'IN', time: v.t3 });
+        if (v.t4) entries.push({ punchType: 'OUT', time: v.t4 });
+        if (!entries.length) return toast('Vui lòng nhập ít nhất một mốc giờ.', 'warn');
+
+        api('admin', {
+          body: {
+            action: 'punch_bulk_save',
+            employeeIds: ids,
+            fromDate: v.fromDate,
+            toDate: v.toDate,
+            skipWeekends: !!v.skipWeekends,
+            skipHolidays: !!v.skipHolidays,
+            entries: entries,
+            note: v.note,
+            reason: v.reason
+          }
+        }).then(function (data) {
+          closeModal();
+          toast(data.message, 'success', 6000);
+          if (S.view === 'manage') { loadOverview(); loadApprovals(); }
+          if (S.view === 'reports') runReport();
+        }).catch(fail);
+      });
+    };
+
+    if (S.employees && S.employees.length) {
+      renderBulkModal(S.employees.filter(function (e) { return e.status !== 'INACTIVE'; }));
+    } else if (S.overviewRows && S.overviewRows.length) {
+      renderBulkModal(S.overviewRows);
+    } else {
+      openModal('Bổ sung lượt chấm công hàng loạt', spinner('Đang tải danh sách cán bộ...'), null);
+      api('admin', { query: { view: 'employees' } }).then(function (d) {
+        S.employees = d.employees || [];
+        renderBulkModal(S.employees.filter(function (e) { return e.status !== 'INACTIVE'; }));
+      }).catch(fail);
+    }
+  }
+
+  /** Điều chỉnh nhật ký trực (nhận ca / kết ca) từ màn hình chi tiết cán bộ (Admin). */
+  function openDutyLogForm(assignmentId) {
+    var duties = (S.detailData && S.detailData.duties) || [];
+    var d = duties.filter(function (x) { return x.assignmentId === assignmentId; })[0] || {};
+    var ctx = S.detail || {};
     var html =
-      '<p class="text-xs text-slate-500 mb-3">Đơn do Quản trị ghi nhận được duyệt luôn và thể hiện ngay trên bảng công.</p>' +
-      field('Loại nghỉ', select('leaveType', types.map(function (t) {
-        return { value: t.code, label: t.name };
-      }), types.length ? types[0].code : '')) +
+      '<p class="text-xs text-slate-600 mb-3">Ca trực: <strong>' + esc(d.shiftName || assignmentId) + '</strong> ngày ' + esc(fmtDateVN(d.dutyDate || '')) + '</p>' +
       '<div class="grid grid-cols-2 gap-3">' +
-      field('Từ ngày', input('fromDate', today, 'date')) +
-      field('Đến ngày', input('toDate', today, 'date')) + '</div>' +
+      field('Giờ nhận ca (HH:MM)', input('checkInTime', d.checkIn || d.startTime || '16:30', 'time')) +
+      field('Giờ kết ca (HH:MM)', input('checkOutTime', d.checkOut || d.endTime || '07:30', 'time')) + '</div>' +
+      field('Ghi chú', input('note', d.note || '', 'text')) +
+      field('Lý do điều chỉnh (bắt buộc)', textarea('reason', '', 2)) +
+      submitRow('Lưu nhật ký trực');
+    openModal('Điều chỉnh chấm trực', html, function () {
+      var v = modalValues();
+      if (String(v.reason || '').trim().length < 5) return toast('Nhập lý do điều chỉnh (tối thiểu 5 ký tự).', 'warn');
+      api('admin', {
+        body: {
+          action: 'duty_log_save',
+          assignmentId: assignmentId,
+          checkInTime: v.checkInTime,
+          checkOutTime: v.checkOutTime,
+          note: v.note,
+          reason: v.reason
+        }
+      }).then(function (data) {
+        toast(data.message, 'success');
+        if (S.view === 'reports') runReport();
+        if (S.view === 'manage') loadOverview();
+        if (ctx.employeeId) openEmployeeDetail(ctx.employeeId, ctx.period);
+        else closeModal();
+      }).catch(fail);
+    });
+  }
+
+  function openLeaveAdminForm(employeeId, existingLeave, defaultDateOverride) {
+    var types = (S.settings && S.settings.leaveTypes) || [];
+    var today = defaultDateOverride || (S.today ? S.today.today : todayIso());
+    var l = existingLeave || null;
+    var targetEmpId = (l && l.employeeId) || employeeId || '';
+    var empOptions = (S.employees && S.employees.length ? S.employees : (S.overviewRows || []).map(function (r) {
+      return { id: r.employeeId, fullName: r.fullName, code: r.code };
+    }));
+    var empField = targetEmpId ? '' : field('Cán bộ', select('employeeId', empOptions.map(function (e) {
+      return { value: e.id, label: e.fullName + (e.code ? ' (' + e.code + ')' : '') };
+    }), empOptions.length ? empOptions[0].id : ''));
+    var html =
+      '<p class="text-xs text-slate-500 mb-3">Đơn do Quản trị Admin ghi nhận được duyệt luôn và có thể <strong>sửa hoặc xoá</strong> bất cứ lúc nào khi kỳ chưa khoá. ' +
+      '<span class="text-medical-700 font-medium">Chế độ nghỉ thai sản tự động không đánh dấu vào Thứ 7, Chủ nhật.</span></p>' +
+      empField +
+      field('Loại nghỉ', select('leaveType', types.map(function (t) {
+        return { value: t.code, label: t.name + (t.excludeWeekends || t.code === 'MATERNITY' ? ' (trừ T7, CN)' : '') };
+      }), l ? l.leaveType : (types.length ? types[0].code : ''))) +
+      '<div class="grid grid-cols-2 gap-3">' +
+      field('Từ ngày', input('fromDate', l ? l.fromDate : today, 'date')) +
+      field('Đến ngày', input('toDate', l ? l.toDate : today, 'date')) + '</div>' +
       field('Thời lượng', select('session', [
         { value: 'FULL', label: 'Cả ngày' },
         { value: 'MORNING', label: 'Nửa ngày - sáng' },
         { value: 'AFTERNOON', label: 'Nửa ngày - chiều' }
-      ], 'FULL')) +
-      field('Lý do', textarea('reason', '', 2)) +
-      submitRow('Ghi nhận');
-    openModal('Ghi nhận nghỉ phép', html, function () {
+      ], l ? (l.session || 'FULL') : 'FULL')) +
+      field('Lý do', textarea('reason', l ? (l.reason || '') : '', 2)) +
+      submitRow(l ? 'Cập nhật nghỉ phép' : 'Ghi nhận',
+        l ? '<button type="button" data-cc-act="leave-delete" data-id="' + esc(l.id) + '" class="px-3 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-semibold">Xoá đơn này</button>' : '');
+    openModal(l ? 'Chỉnh sửa nghỉ phép' : 'Ghi nhận nghỉ phép', html, function () {
       var v = modalValues();
-      api('admin', {
-        body: {
-          action: 'leave_save', employeeId: employeeId, leaveType: v.leaveType,
-          fromDate: v.fromDate, toDate: v.toDate, session: v.session, reason: v.reason
-        }
-      }).then(function (data) {
-        closeModal();
+      var empId = targetEmpId || v.employeeId;
+      if (!empId) return toast('Vui lòng chọn cán bộ.', 'warn');
+      var body = {
+        action: 'leave_save', employeeId: empId, leaveType: v.leaveType,
+        fromDate: v.fromDate, toDate: v.toDate, session: v.session, reason: v.reason
+      };
+      if (l && l.id) body.id = l.id;
+      api('admin', { body: body }).then(function (data) {
         toast(data.message, 'success');
         if (S.view === 'manage') loadOverview();
+        if (S.view === 'reports') runReport();
+        if (S.detail && S.detail.employeeId === empId) openEmployeeDetail(empId, S.detail.period);
+        else closeModal();
       }).catch(fail);
     });
+  }
+
+  function deleteLeaveAdmin(leaveId) {
+    var ctx = S.detail || {};
+    confirmBox('Xoá đơn nghỉ phép này? Bảng công của tháng liên quan sẽ được tính lại ngay lập tức.', function () {
+      api('admin', { body: { action: 'leave_delete', id: leaveId } }).then(function (data) {
+        toast(data.message, 'success');
+        if (S.view === 'manage') loadOverview();
+        if (S.view === 'reports') runReport();
+        if (ctx.employeeId) openEmployeeDetail(ctx.employeeId, ctx.period);
+        else closeModal();
+      }).catch(fail);
+    }, 'Xoá đơn nghỉ');
   }
 
   // =========================================================================
@@ -2418,9 +2619,8 @@
   ];
 
   function allowedAdminTabs() {
-    return ADMIN_TABS.filter(function (t) {
-      return t.perm === 'admin' ? S.role === 'ADMIN' : can(t.perm);
-    });
+    if (!isAdmin()) return [];
+    return ADMIN_TABS.slice();
   }
 
   function renderAdmin() {
@@ -3112,9 +3312,14 @@
           '<td class="px-2 py-2 text-xs text-slate-500">' + esc(h.note) + '</td>' +
           rowActions('holiday-edit', 'holiday-delete', h.id) + '</tr>';
       }).join('');
+      var curYear = Number((S.today ? S.today.today : todayIso()).slice(0, 4)) || new Date().getFullYear();
       host.innerHTML = adminCard('Danh mục ngày nghỉ, ngày lễ (' + S.holidays.length + ')',
+        '<div class="flex flex-wrap items-center gap-2">' +
+        '<input id="ccHolidaySeedYear" type="number" min="2020" max="2050" value="' + curYear + '" class="w-20 px-2 py-1.5 border border-slate-300 rounded-lg text-xs">' +
+        '<button type="button" data-cc-act="holiday-seed-vn" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold">' +
+        '<i class="fas fa-wand-magic-sparkles mr-1"></i>Tự động thêm lễ, Tết VN</button>' +
         '<button type="button" data-cc-act="holiday-new" class="px-3 py-2 bg-medical-600 hover:bg-medical-700 text-white rounded-lg text-xs font-semibold">' +
-        '<i class="fas fa-plus mr-1"></i>Thêm ngày nghỉ</button>',
+        '<i class="fas fa-plus mr-1"></i>Thêm ngày nghỉ</button></div>',
         tableWrap([
           { label: 'Tên ngày nghỉ' }, { label: 'Từ ngày' }, { label: 'Đến ngày' },
           { label: 'Loại ngày' }, { label: 'Ghi chú' }, { label: '', align: 'text-right' }
@@ -3189,7 +3394,8 @@
               '<td class="px-2 py-2 font-medium text-slate-800">' + esc(t.name) + '</td>' +
               '<td class="px-2 py-2 text-center font-bold">' + esc(t.symbol) + '</td>' +
               '<td class="px-2 py-2 text-center text-xs">' + (t.paid ? 'Có' : 'Không') + '</td>' +
-              '<td class="px-2 py-2 text-xs">' + esc(t.group === 'ANNUAL' ? 'Nghỉ phép năm' : 'Nghỉ khác') + '</td>' +
+              '<td class="px-2 py-2 text-xs">' + esc(t.group === 'ANNUAL' ? 'Nghỉ phép năm' : 'Nghỉ khác') +
+              ((t.excludeWeekends || t.code === 'MATERNITY') ? ' ' + badge('Trừ T7, CN', 'bg-sky-100 text-sky-800') : '') + '</td>' +
               rowActions('leavetype-edit', 'leavetype-delete', String(index)) + '</tr>';
           }).join('')) +
           '<p class="text-[11px] text-slate-400 mt-3">Nhóm "Nghỉ phép năm" được cộng vào cột Số ngày nghỉ phép của báo cáo; các loại còn lại vào cột Nghỉ khác.</p>') +
@@ -3249,12 +3455,13 @@
         { value: 'ANNUAL', label: 'Nghỉ phép năm' }, { value: 'OTHER', label: 'Nghỉ khác' }
       ], t.group || 'OTHER')) +
       checkbox('paid', 'Có tính lương', t.paid !== false) +
+      checkbox('excludeWeekends', 'Không chấm công / không đánh dấu vào Thứ 7, Chủ nhật (chế độ nghỉ thai sản)', !!(t.excludeWeekends || t.code === 'MATERNITY')) +
       submitRow('Lưu loại nghỉ');
     openModal(index === null ? 'Thêm loại nghỉ' : 'Sửa loại nghỉ', html, function () {
       var v = modalValues();
       var entry = {
         code: String(v.code || '').toUpperCase(), name: v.name, symbol: v.symbol,
-        group: v.group, paid: !!v.paid
+        group: v.group, paid: !!v.paid, excludeWeekends: !!v.excludeWeekends
       };
       if (index === null) types.push(entry); else types[Number(index)] = entry;
       api('admin', { body: { action: 'settings_save', key: 'leave_types', value: types } }).then(function (data) {
@@ -4375,6 +4582,15 @@
       '</div>' +
       '<p class="text-[11px] text-slate-400 mt-2">Người lập biểu: ' + esc(meta.preparedBy) +
       ' — lập lúc ' + esc(meta.preparedAt) + '</p>' +
+      (isAdmin() && !meta.locked
+        ? '<div class="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-slate-100">' +
+          '<span class="text-xs font-semibold text-slate-600"><i class="fas fa-sliders mr-1 text-medical-600"></i>Điều chỉnh dữ liệu báo cáo:</span>' +
+          '<button type="button" data-cc-act="report-punch-add" class="px-3 py-1.5 bg-medical-600 hover:bg-medical-700 text-white rounded-lg text-xs font-semibold"><i class="fas fa-plus mr-1"></i>Thêm lượt chấm</button>' +
+          '<button type="button" data-cc-act="punch-bulk-add" data-period="' + esc(meta.period) + '" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold"><i class="fas fa-layer-group mr-1"></i>Chấm hàng loạt</button>' +
+          '<button type="button" data-cc-act="report-leave-add" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold"><i class="fas fa-calendar-plus mr-1"></i>Ghi nhận nghỉ phép</button>' +
+          '<span class="text-[11px] text-slate-400 ml-auto">Bấm vào tên cán bộ hoặc từng ô ngày trong bảng để thêm / sửa / xoá dữ liệu.</span>' +
+          '</div>'
+        : '') +
       '</div>';
 
     var html = r.kind === 'timesheet' ? reportTimesheetHtml(r)
@@ -4432,11 +4648,16 @@
       var t = row.totals;
       return '<tr class="border-t border-slate-100 hover:bg-slate-50">' +
         '<td class="px-2 py-1 text-center text-slate-500 sticky left-0 bg-white">' + row.index + '</td>' +
-        '<td class="px-2 py-1 font-medium text-slate-800 sticky left-10 bg-white whitespace-nowrap">' + esc(row.employee.fullName) + '</td>' +
+        '<td class="px-2 py-1 font-medium text-slate-800 sticky left-10 bg-white whitespace-nowrap">' +
+        (isAdmin()
+          ? '<button type="button" data-cc-act="report-emp-detail" data-id="' + esc(row.employee.id) + '" data-period="' + esc(r.meta.period) + '" class="text-left hover:text-medical-700 hover:underline">' + esc(row.employee.fullName) + '</button>'
+          : esc(row.employee.fullName)) + '</td>' +
         '<td class="px-2 py-1 text-xs">' + esc(row.employee.position) + '</td>' +
         '<td class="px-2 py-1 text-xs">' + esc(row.employee.departmentName) + '</td>' +
         row.days.map(function (d) {
-          return '<td class="px-1 py-1 text-center text-[11px] font-semibold ' + (DAY_TYPE_CLASS[d.dayType] || '') + '" ' +
+          return '<td class="px-1 py-1 text-center text-[11px] font-semibold ' + (DAY_TYPE_CLASS[d.dayType] || '') +
+            (isAdmin() && !r.meta.locked ? ' cursor-pointer hover:ring-1 hover:ring-medical-500' : '') + '" ' +
+            (isAdmin() && !r.meta.locked ? 'data-cc-act="report-cell-adjust" data-id="' + esc(row.employee.id) + '" data-date="' + esc(d.date) + '" data-period="' + esc(r.meta.period) + '" ' : '') +
             'title="' + esc(dayTooltip(d)) + '">' + esc(d.symbol) + '</td>';
         }).join('') +
         '<td class="px-2 py-1 text-center font-bold bg-medical-50">' + esc(fmtNum(t.adminDays)) + '</td>' +
@@ -5475,7 +5696,7 @@
   var TH = 'px-2 py-1.5 text-left font-semibold';
   var TD = 'px-2 py-1.5 align-top';
 
-  function canSecurity() { return can('security.view'); }
+  function canSecurity() { return isAdmin(); }
 
   function secTabs() {
     return SEC_TABS.filter(function (t) { return can(t.perm); });
@@ -5778,10 +5999,11 @@
     var status = S.secDeviceStatus === undefined ? 'PENDING' : S.secDeviceStatus;
     secBody(spinner());
     api('security', { query: { view: 'devices', status: status } }).then(function (d) {
-      var review = can('security.review');
+      var review = isAdmin();
       var list = (d.devices || []).map(function (x) {
         return '<div class="border border-slate-200 rounded-xl p-3">' +
           '<div class="flex flex-wrap items-center gap-2 mb-1"><span class="font-semibold text-sm">' + esc(x.employeeName || '—') + '</span>' +
+          (x.stationCode ? badge('Trạm: ' + x.stationCode, 'bg-medical-50 text-medical-800') : '') +
           badge(DEVICE_STATUS_LABEL[x.status] || x.status, x.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' : x.status === 'PENDING' ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800') +
           (x.accountsOnDevice > 1 ? badge('Dùng chung ' + x.accountsOnDevice + ' tài khoản', 'bg-red-100 text-red-800') : '') +
           (x.hasFaceTemplate ? badge('Có ảnh mẫu', 'bg-slate-100 text-slate-600') : badge('Chưa có ảnh mẫu', 'bg-slate-100 text-slate-500')) +
@@ -5936,14 +6158,50 @@
     api('security', { query: { view: 'settings' } }).then(function (d) {
       var s = d.settings;
       var g = s.geofence || {};
+      var stGeos = s.stationGeofences || {};
+      S.secStations = d.stations || [];
+      S.secApprovedDevices = d.approvedDevices || [];
       var dis = d.canConfigure ? '' : 'disabled';
       var modes = [{ value: 'OFF', label: 'Tắt' }, { value: 'OPTIONAL', label: 'Không bắt buộc (thiếu → VÀNG)' }, { value: 'REQUIRED', label: 'Bắt buộc (thiếu → ĐỎ)' }];
       var numField = function (label, name, value, hint) { return field(label, input(name, value, 'number', 'step="any" ' + dis), hint); };
+
+      var stationCards = S.secStations.length
+        ? S.secStations.map(function (st) {
+            var cfg = stGeos[st.code] || { enabled: true, lat: null, lng: null, radiusM: g.radiusM || 150, maxAccuracyM: g.maxAccuracyM || 100, restrictDevices: false, allowedDeviceIds: [] };
+            var allowedSet = new Set(cfg.allowedDeviceIds || []);
+            var devChecks = S.secApprovedDevices.length
+              ? '<div class="max-h-32 overflow-y-auto border border-slate-200 rounded-lg p-2 bg-white space-y-1">' +
+                S.secApprovedDevices.map(function (dev) {
+                  var chk = allowedSet.has(dev.id) || allowedSet.has(dev.deviceHash) ? ' checked' : '';
+                  return '<label class="flex items-center gap-2 text-xs text-slate-700">' +
+                    '<input type="checkbox" data-cc-st-dev="' + esc(st.code) + '" value="' + esc(dev.id) + '"' + chk + ' ' + dis + '>' +
+                    '<span>' + esc(dev.employeeName || '—') + ' · ' + esc(dev.label) + (dev.stationCode ? ' [' + esc(dev.stationCode) + ']' : '') + '</span></label>';
+                }).join('') + '</div>'
+              : '<p class="text-[11px] text-slate-400">Chưa có thiết bị nào được duyệt để gán cho điểm trạm này.</p>';
+            return '<div class="border border-slate-200 rounded-xl p-3 bg-slate-50" data-cc-st-box="' + esc(st.code) + '" data-cc-st-name="' + esc(st.name) + '">' +
+              '<div class="flex flex-wrap items-center gap-2 mb-2">' +
+              '<span class="font-bold text-sm text-medical-800">' + esc(st.name) + '</span>' +
+              badge(st.code, 'bg-slate-200 text-slate-700') +
+              '<label class="ml-auto flex items-center gap-1.5 text-xs"><input type="checkbox" data-cc-st-field="enabled" ' + (cfg.enabled !== false ? 'checked ' : '') + dis + '> Bật GPS điểm trạm</label>' +
+              '</div>' +
+              '<div class="grid grid-cols-2 md:grid-cols-4 gap-2 mb-2">' +
+              '<div><label class="block text-[11px] text-slate-500">Vĩ độ (Lat)</label><input type="number" step="any" data-cc-st-field="lat" value="' + esc(cfg.lat == null ? '' : cfg.lat) + '" ' + dis + ' class="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"></div>' +
+              '<div><label class="block text-[11px] text-slate-500">Kinh độ (Lng)</label><input type="number" step="any" data-cc-st-field="lng" value="' + esc(cfg.lng == null ? '' : cfg.lng) + '" ' + dis + ' class="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"></div>' +
+              '<div><label class="block text-[11px] text-slate-500">Bán kính (m)</label><input type="number" data-cc-st-field="radiusM" value="' + esc(cfg.radiusM || 150) + '" ' + dis + ' class="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"></div>' +
+              '<div><label class="block text-[11px] text-slate-500">Sai số GPS tối đa (m)</label><input type="number" data-cc-st-field="maxAccuracyM" value="' + esc(cfg.maxAccuracyM || 100) + '" ' + dis + ' class="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"></div>' +
+              '</div>' +
+              (d.canConfigure ? '<button type="button" data-cc-act="sec-station-geo-here" data-station="' + esc(st.code) + '" class="mb-2 px-3 py-1 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg text-xs font-medium"><i class="fas fa-location-crosshairs mr-1 text-medical-600"></i>Lấy đúng vị trí GPS hiện tại cho điểm trạm này</button>' : '') +
+              '<div class="mt-2 pt-2 border-t border-slate-200">' +
+              '<label class="flex items-center gap-2 text-xs font-medium text-slate-700 mb-1.5"><input type="checkbox" data-cc-st-field="restrictDevices" ' + (cfg.restrictDevices ? 'checked ' : '') + dis + '> Chỉ cho phép các thiết bị chấm công được chọn bên dưới chấm tại điểm trạm này</label>' +
+              devChecks + '</div></div>';
+          }).join('')
+        : emptyBox('Chưa có danh mục điểm trạm nào trong hệ thống.');
+
       var html = '<form id="ccSecSettingsForm" onsubmit="return false">' +
         '<div class="grid md:grid-cols-2 gap-4">' +
-        '<div><h3 class="font-semibold text-sm text-slate-700 mb-2">Vùng chấm công (máy chủ tự tính khoảng cách)</h3>' +
+        '<div><h3 class="font-semibold text-sm text-slate-700 mb-2">Vùng chấm công mặc định (máy chủ tự tính khoảng cách)</h3>' +
         '<label class="flex items-center gap-2 mb-2 text-sm"><input name="geoEnabled" type="checkbox" ' + (g.enabled ? 'checked ' : '') + dis + '> Bật kiểm tra vùng chấm công</label>' +
-        '<div class="grid grid-cols-2 gap-2">' + numField('Vĩ độ Trạm', 'geoLat', g.lat) + numField('Kinh độ Trạm', 'geoLng', g.lng) + '</div>' +
+        '<div class="grid grid-cols-2 gap-2">' + numField('Vĩ độ Trạm chính', 'geoLat', g.lat) + numField('Kinh độ Trạm chính', 'geoLng', g.lng) + '</div>' +
         (d.canConfigure ? '<button type="button" data-cc-act="sec-geo-here" class="mb-3 px-3 py-1.5 bg-slate-100 rounded-lg text-xs"><i class="fas fa-location-crosshairs mr-1"></i>Lấy vị trí hiện tại (đứng tại Trạm)</button>' : '') +
         '<div class="grid grid-cols-2 gap-2">' + numField('Bán kính (m)', 'geoRadius', g.radiusM) + numField('Sai số GPS tối đa (m)', 'geoAccuracy', g.maxAccuracyM) + '</div></div>' +
         '<div><h3 class="font-semibold text-sm text-slate-700 mb-2">Xác minh</h3>' +
@@ -5963,11 +6221,16 @@
         '<label class="flex items-center gap-2 mb-2 text-sm"><input name="singleSession" type="checkbox" ' + (s.singleSession ? 'checked ' : '') + dis + '> Mỗi tài khoản một phiên đăng nhập</label>' +
         numField('Giữ ảnh selfie (ngày)', 'selfieRetentionDays', s.selfieRetentionDays, 'Quá hạn thì ảnh tự xoá hằng ngày; ảnh mẫu khuôn mặt được giữ riêng.') + '</div>' +
         '</div>' +
+        '<div class="mt-5 pt-4 border-t border-slate-200">' +
+        '<h3 class="font-bold text-sm text-slate-800 mb-1"><i class="fas fa-map-location-dot text-medical-600 mr-1"></i>Cấu hình vị trí GPS và thiết bị chấm công theo từng điểm trạm</h3>' +
+        '<p class="text-xs text-slate-500 mb-3">Mỗi điểm trạm có thể cấu hình toạ độ GPS riêng và danh sách thiết bị chấm công được phép tại điểm đó. Khi cán bộ thuộc điểm trạm chấm công, máy chủ đối chiếu đúng GPS và thiết bị của điểm trạm tương ứng.</p>' +
+        '<div class="space-y-3">' + stationCards + '</div></div>' +
+        '<div class="mt-4">' +
         (d.canConfigure ? field('Lý do thay đổi', textarea('reason', '', 2), 'Bắt buộc (≥ 10 ký tự) nếu thay đổi làm giảm mức bảo vệ.') +
           '<div class="flex flex-wrap gap-2"><button type="button" data-cc-act="sec-settings-save" class="px-4 py-2 bg-medical-600 text-white rounded-lg text-sm font-semibold">Lưu cấu hình</button>' +
           '<button type="button" data-cc-act="sec-purge" class="px-4 py-2 bg-slate-100 rounded-lg text-sm">Xoá ảnh quá hạn ngay</button></div>'
           : '<p class="text-xs text-slate-500">Bạn chỉ có quyền xem cấu hình.</p>') +
-        '</form>';
+        '</div></form>';
       secBody(secCard('Cấu hình an toàn chấm công', html));
     }).catch(secFail);
   }
@@ -5980,11 +6243,39 @@
     return out;
   }
 
+  function collectStationGeofences() {
+    var out = {};
+    var numOrNull = function (x) { return x === '' || x == null ? null : Number(x); };
+    qsa('[data-cc-st-box]', el('ccSecSettingsForm')).forEach(function (box) {
+      var code = box.getAttribute('data-cc-st-box');
+      var name = box.getAttribute('data-cc-st-name') || code;
+      var readField = function (f) {
+        var n = qs('[data-cc-st-field="' + f + '"]', box);
+        if (!n) return null;
+        return n.type === 'checkbox' ? n.checked : n.value;
+      };
+      var devs = qsa('input[data-cc-st-dev]:checked', box).map(function (cb) { return cb.value; });
+      out[code] = {
+        stationCode: code,
+        stationName: name,
+        enabled: !!readField('enabled'),
+        lat: numOrNull(readField('lat')),
+        lng: numOrNull(readField('lng')),
+        radiusM: Number(readField('radiusM')) || 150,
+        maxAccuracyM: Number(readField('maxAccuracyM')) || 100,
+        restrictDevices: !!readField('restrictDevices'),
+        allowedDeviceIds: devs
+      };
+    });
+    return out;
+  }
+
   function saveSecSettings() {
     var v = secFormValues();
     var numOrNull = function (x) { return x === '' || x == null ? null : Number(x); };
     var settings = {
       geofence: { enabled: v.geoEnabled, lat: numOrNull(v.geoLat), lng: numOrNull(v.geoLng), radiusM: Number(v.geoRadius), maxAccuracyM: Number(v.geoAccuracy) },
+      stationGeofences: collectStationGeofences(),
       requireDevice: v.requireDevice, selfieMode: v.selfieMode, qrMode: v.qrMode,
       qrRotateSec: Number(v.qrRotateSec), qrTtlSec: Number(v.qrTtlSec), challengeTtlSec: Number(v.challengeTtlSec),
       maxSpeedKmh: Number(v.maxSpeedKmh), faceMatchThreshold: Number(v.faceMatchThreshold), aiFaceCheck: v.aiFaceCheck,
@@ -6004,6 +6295,17 @@
       qs('[name="geoLat"]', form).value = loc.lat.toFixed(6);
       qs('[name="geoLng"]', form).value = loc.lng.toFixed(6);
       toast('Đã điền vị trí hiện tại (sai số ~' + Math.round(loc.accuracy) + ' m). Bấm Lưu cấu hình để áp dụng.', 'success', 6000);
+    }).catch(fail);
+  }
+
+  function fillStationGeoHere(stationCode) {
+    toast('Đang lấy toạ độ GPS chính xác cho điểm trạm ' + stationCode + '...', 'info');
+    getLocation().then(function (loc) {
+      var box = qs('[data-cc-st-box="' + stationCode + '"]', el('ccSecSettingsForm'));
+      if (!box) return;
+      qs('[data-cc-st-field="lat"]', box).value = loc.lat.toFixed(6);
+      qs('[data-cc-st-field="lng"]', box).value = loc.lng.toFixed(6);
+      toast('Đã lấy vị trí GPS cho điểm trạm ' + stationCode + ' (sai số ~' + Math.round(loc.accuracy) + ' m). Bấm Lưu cấu hình để lưu lại.', 'success', 6000);
     }).catch(fail);
   }
 
@@ -6116,6 +6418,7 @@
     'sec-session-revoke': function (node) { revokeSessionUi(node.getAttribute('data-id')); },
     'sec-settings-save': function () { saveSecSettings(); },
     'sec-geo-here': function () { fillGeoHere(); },
+    'sec-station-geo-here': function (node) { fillStationGeoHere(node.getAttribute('data-station')); },
     'sec-audit-verify': function () { verifyAudit(); },
     'sec-template': function (node) {
       var id = node.getAttribute('data-id');
@@ -6157,7 +6460,94 @@
     'punch-add': function (node) {
       openPunchForm(node.getAttribute('data-id'), node.getAttribute('data-period'));
     },
-    'leave-add': function (node) { openLeaveAdminForm(node.getAttribute('data-id')); },
+    'punch-bulk-add': function (node) {
+      var id = node.getAttribute('data-id');
+      openBulkPunchForm(id ? [id] : null, node.getAttribute('data-period'));
+    },
+    'manage-select-all': function () {
+      qsa('input[data-cc-bulk-emp]').forEach(function (cb) { cb.checked = true; });
+    },
+    'manage-select-unpunched': function () {
+      qsa('input[data-cc-bulk-emp]').forEach(function (cb) { cb.checked = cb.getAttribute('data-punched') === '0'; });
+    },
+    'manage-select-none': function () {
+      qsa('input[data-cc-bulk-emp]').forEach(function (cb) { cb.checked = false; });
+    },
+    'bulk-modal-all': function () {
+      qsa('input[data-cc-bulk-modal-emp]', el('ccModalBody')).forEach(function (cb) { cb.checked = true; });
+    },
+    'bulk-modal-none': function () {
+      qsa('input[data-cc-bulk-modal-emp]', el('ccModalBody')).forEach(function (cb) { cb.checked = false; });
+    },
+    'duty-log-edit': function (node) { openDutyLogForm(node.getAttribute('data-id')); },
+    'duty-log-void': function (node) {
+      var assignmentId = node.getAttribute('data-id');
+      var ctx = S.detail || {};
+      openModal('Huỷ nhật ký chấm trực',
+        field('Lý do huỷ (bắt buộc)', textarea('reason', '', 2)) + submitRow('Huỷ nhật ký trực'),
+        function () {
+          var v = modalValues();
+          if (String(v.reason || '').trim().length < 5) return toast('Nhập lý do (tối thiểu 5 ký tự).', 'warn');
+          api('admin', { body: { action: 'duty_log_void', assignmentId: assignmentId, reason: v.reason } }).then(function (data) {
+            toast(data.message, 'success');
+            if (S.view === 'reports') runReport();
+            if (S.view === 'manage') loadOverview();
+            if (ctx.employeeId) openEmployeeDetail(ctx.employeeId, ctx.period); else closeModal();
+          }).catch(fail);
+        });
+    },
+    'leave-add': function (node) { openLeaveAdminForm(node.getAttribute('data-id'), null); },
+    'leave-edit': function (node) {
+      var lid = node.getAttribute('data-id');
+      var leaves = (S.detailData && S.detailData.leaves) || [];
+      var found = leaves.filter(function (x) { return x.id === lid; })[0];
+      if (!found) return;
+      openLeaveAdminForm((S.detail && S.detail.employeeId) || '', found);
+    },
+    'leave-delete': function (node) { deleteLeaveAdmin(node.getAttribute('data-id')); },
+    'report-emp-detail': function (node) {
+      openEmployeeDetail(node.getAttribute('data-id'), node.getAttribute('data-period'));
+    },
+    'report-cell-adjust': function (node) {
+      var empId = node.getAttribute('data-id');
+      var date = node.getAttribute('data-date');
+      var period = node.getAttribute('data-period');
+      openModal('Điều chỉnh dữ liệu ngày ' + fmtDateVN(date),
+        '<p class="text-xs text-slate-500 mb-3">Chọn thao tác thêm hoặc xem/xoá dữ liệu chấm công, chấm trực, nghỉ phép cho ngày ' + esc(fmtDateVN(date)) + '.</p>' +
+        '<div class="grid gap-2">' +
+        '<button type="button" data-cc-act="report-cell-punch" data-id="' + esc(empId) + '" data-date="' + esc(date) + '" data-period="' + esc(period) + '" class="w-full text-left px-4 py-2.5 rounded-xl bg-medical-50 hover:bg-medical-100 text-medical-800 text-sm font-semibold"><i class="fas fa-plus mr-2"></i>Thêm lượt chấm công (Vào / Ra)</button>' +
+        '<button type="button" data-cc-act="report-cell-leave" data-id="' + esc(empId) + '" data-date="' + esc(date) + '" class="w-full text-left px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-sm font-semibold"><i class="fas fa-calendar-plus mr-2"></i>Ghi nhận nghỉ phép cho ngày này</button>' +
+        '<button type="button" data-cc-act="report-emp-detail" data-id="' + esc(empId) + '" data-period="' + esc(period) + '" class="w-full text-left px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold"><i class="fas fa-list-check mr-2"></i>Xem chi tiết tháng để sửa / xoá dữ liệu</button>' +
+        '</div>', null);
+    },
+    'report-cell-punch': function (node) {
+      openPunchForm(node.getAttribute('data-id'), node.getAttribute('data-period'), node.getAttribute('data-date'));
+    },
+    'report-cell-leave': function (node) {
+      openLeaveAdminForm(node.getAttribute('data-id'), null, node.getAttribute('data-date'));
+    },
+    'report-punch-add': function () {
+      var period = (S.report && S.report.meta && S.report.meta.period) || currentPeriod();
+      if (S.employees && S.employees.length) {
+        openPunchForm('', period);
+      } else {
+        api('admin', { query: { view: 'employees' } }).then(function (d) {
+          S.employees = d.employees || [];
+          openPunchForm('', period);
+        }).catch(fail);
+      }
+    },
+    'report-leave-add': function () {
+      var period = (S.report && S.report.meta && S.report.meta.period) || currentPeriod();
+      if (S.employees && S.employees.length) {
+        openLeaveAdminForm('', null, period + '-01');
+      } else {
+        api('admin', { query: { view: 'employees' } }).then(function (d) {
+          S.employees = d.employees || [];
+          openLeaveAdminForm('', null, period + '-01');
+        }).catch(fail);
+      }
+    },
     'punch-delete': function (node) {
       var id = node.getAttribute('data-id');
       var ctx = S.detail || {};
@@ -6170,6 +6560,8 @@
           if (String(v.reason || '').trim().length < 5) return toast('Nhập lý do (tối thiểu 5 ký tự).', 'warn');
           api('admin', { body: { action: 'punch_delete', id: id, reason: v.reason } }).then(function (data) {
             toast(data.message, 'success');
+            if (S.view === 'reports') runReport();
+            if (S.view === 'manage') loadOverview();
             if (ctx.employeeId) openEmployeeDetail(ctx.employeeId, ctx.period); else closeModal();
           }).catch(fail);
         });
@@ -6289,6 +6681,17 @@
 
     // Ngày nghỉ, lễ
     'holiday-new': function () { openHolidayForm(null); },
+    'holiday-seed-vn': function () {
+      var yearEl = el('ccHolidaySeedYear');
+      var year = yearEl ? Number(yearEl.value) : new Date().getFullYear();
+      confirmBox('Tự động thêm các ngày nghỉ lễ, Tết Việt Nam (Tết Dương lịch, Tết Nguyên đán, Giỗ Tổ Hùng Vương, 30/4, 1/5, Quốc khánh 2/9) cho năm ' + year + '? Các mục đã tồn tại sẽ không bị ghi đè.', function () {
+        api('admin', { body: { action: 'holiday_seed_vn', year: year } }).then(function (data) {
+          closeModal();
+          toast(data.message, 'success', 6000);
+          renderAdmin();
+        }).catch(fail);
+      }, 'Tự động thêm');
+    },
     'holiday-edit': function (node) { openHolidayForm(node.getAttribute('data-id')); },
     'holiday-delete': function (node) {
       var id = node.getAttribute('data-id');

@@ -342,17 +342,33 @@ export type LeaveType = {
   paid: boolean;
   /** Đếm vào cột "nghỉ phép" hay cột "nghỉ khác" của bảng tổng hợp. */
   group: "ANNUAL" | "OTHER";
+  /** Không chấm công / không đánh dấu ký hiệu nghỉ vào Thứ 7, Chủ nhật (áp dụng cho chế độ nghỉ thai sản). */
+  excludeWeekends?: boolean;
 };
 
 export const DEFAULT_LEAVE_TYPES: LeaveType[] = [
-  { code: "ANNUAL", name: "Nghỉ phép hằng năm", symbol: "P", paid: true, group: "ANNUAL" },
-  { code: "SICK", name: "Nghỉ ốm (có hồ sơ)", symbol: "Ô", paid: true, group: "OTHER" },
-  { code: "MATERNITY", name: "Nghỉ thai sản", symbol: "TS", paid: true, group: "OTHER" },
-  { code: "COMP", name: "Nghỉ bù sau ca trực", symbol: "NB", paid: true, group: "OTHER" },
-  { code: "TRAINING", name: "Đi học, đào tạo", symbol: "H", paid: true, group: "OTHER" },
-  { code: "BUSINESS", name: "Đi công tác", symbol: "CT", paid: true, group: "OTHER" },
-  { code: "UNPAID", name: "Nghỉ không hưởng lương", symbol: "KL", paid: false, group: "OTHER" },
+  { code: "ANNUAL", name: "Nghỉ phép hằng năm", symbol: "P", paid: true, group: "ANNUAL", excludeWeekends: false },
+  { code: "SICK", name: "Nghỉ ốm (có hồ sơ)", symbol: "Ô", paid: true, group: "OTHER", excludeWeekends: false },
+  { code: "MATERNITY", name: "Nghỉ thai sản", symbol: "TS", paid: true, group: "OTHER", excludeWeekends: true },
+  { code: "COMP", name: "Nghỉ bù sau ca trực", symbol: "NB", paid: true, group: "OTHER", excludeWeekends: false },
+  { code: "TRAINING", name: "Đi học, đào tạo", symbol: "H", paid: true, group: "OTHER", excludeWeekends: false },
+  { code: "BUSINESS", name: "Đi công tác", symbol: "CT", paid: true, group: "OTHER", excludeWeekends: false },
+  { code: "UNPAID", name: "Nghỉ không hưởng lương", symbol: "KL", paid: false, group: "OTHER", excludeWeekends: false },
 ];
+
+/** Kiểm tra một loại nghỉ có quy tắc không đánh dấu vào Thứ 7, Chủ nhật hay không (mặc định bật cho MATERNITY). */
+export function isWeekendExcludedLeave(leaveTypeCode: string, leaveTypes?: LeaveType[]): boolean {
+  const code = String(leaveTypeCode || "").toUpperCase();
+  const found = (leaveTypes || []).find((t) => String(t.code || "").toUpperCase() === code);
+  if (found && typeof found.excludeWeekends === "boolean") return found.excludeWeekends;
+  return code === "MATERNITY";
+}
+
+/** Ngày có phải Thứ 7 hoặc Chủ nhật hay không. */
+export function isSatOrSun(dateStr: string): boolean {
+  const dow = weekdayOf(dateStr);
+  return dow === 0 || dow === 6;
+}
 
 /** Thông tin đơn vị in trên đầu bảng chấm công và phiếu PDF. */
 export type OrgInfo = {
@@ -506,33 +522,172 @@ export async function saveSetting(key: string, value: unknown, actor: ActorConte
  * gọi từ đường đọc danh mục của Quản trị và bỏ qua mọi lỗi: gieo hạt là tiện
  * nghi cho lần cài đặt đầu, không phải một bước bắt buộc của hệ thống.
  */
+/**
+ * Danh sách ngày nghỉ lễ, Tết theo quy định Việt Nam (Điều 112 Bộ luật Lao động)
+ * cho từng năm dương lịch. Lịch Tết Nguyên đán và Giỗ Tổ Hùng Vương (10/3 Âm lịch)
+ * được quy đổi sẵn sang dương lịch cho giai đoạn 2025-2032.
+ */
+const LUNAR_HOLIDAYS_BY_YEAR: Record<number, { tetStart: string; tetEnd: string; hungKings: string }> = {
+  2025: { tetStart: "2025-01-28", tetEnd: "2025-02-01", hungKings: "2025-04-07" },
+  2026: { tetStart: "2026-02-16", tetEnd: "2026-02-20", hungKings: "2026-04-26" },
+  2027: { tetStart: "2027-02-05", tetEnd: "2027-02-09", hungKings: "2027-04-16" },
+  2028: { tetStart: "2028-01-25", tetEnd: "2028-01-29", hungKings: "2028-04-04" },
+  2029: { tetStart: "2029-02-12", tetEnd: "2029-02-16", hungKings: "2029-04-23" },
+  2030: { tetStart: "2030-02-02", tetEnd: "2030-02-06", hungKings: "2030-04-12" },
+  2031: { tetStart: "2031-01-22", tetEnd: "2031-01-26", hungKings: "2031-04-01" },
+  2032: { tetStart: "2032-02-10", tetEnd: "2032-02-14", hungKings: "2032-04-19" },
+};
+
+export type HolidayPreset = {
+  slug: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  dayType: "HOLIDAY" | "TET";
+  note: string;
+};
+
+export function vietnamHolidaysForYear(year: number): HolidayPreset[] {
+  const y = Math.floor(Number(year));
+  if (!Number.isFinite(y) || y < 2020 || y > 2050) return [];
+  const list: HolidayPreset[] = [
+    {
+      slug: "tet-duong-lich",
+      name: `Tết Dương lịch ${y}`,
+      startDate: `${y}-01-01`,
+      endDate: `${y}-01-01`,
+      dayType: "HOLIDAY",
+      note: "Nghỉ lễ theo quy định (tự động nạp)",
+    },
+  ];
+  const lunar = LUNAR_HOLIDAYS_BY_YEAR[y];
+  if (lunar) {
+    list.push({
+      slug: "tet-nguyen-dan",
+      name: `Tết Nguyên đán ${y}`,
+      startDate: lunar.tetStart,
+      endDate: lunar.tetEnd,
+      dayType: "TET",
+      note: "Nghỉ Tết Âm lịch theo quy định (tự động nạp)",
+    });
+    list.push({
+      slug: "gio-to-hung-vuong",
+      name: `Giỗ Tổ Hùng Vương (10/3 ÂL) ${y}`,
+      startDate: lunar.hungKings,
+      endDate: lunar.hungKings,
+      dayType: "HOLIDAY",
+      note: "Nghỉ lễ Giỗ Tổ Hùng Vương (tự động nạp)",
+    });
+  }
+  list.push(
+    {
+      slug: "ngay-chien-thang-30-4",
+      name: `Ngày Chiến thắng 30/4 (${y})`,
+      startDate: `${y}-04-30`,
+      endDate: `${y}-04-30`,
+      dayType: "HOLIDAY",
+      note: "Nghỉ lễ 30/4 (tự động nạp)",
+    },
+    {
+      slug: "quoc-te-lao-dong-1-5",
+      name: `Ngày Quốc tế Lao động 1/5 (${y})`,
+      startDate: `${y}-05-01`,
+      endDate: `${y}-05-01`,
+      dayType: "HOLIDAY",
+      note: "Nghỉ lễ 1/5 (tự động nạp)",
+    },
+    {
+      slug: "quoc-khanh-2-9",
+      name: `Nghỉ lễ Quốc khánh 2/9 (${y})`,
+      startDate: `${y}-09-01`,
+      endDate: `${y}-09-02`,
+      dayType: "HOLIDAY",
+      note: "Nghỉ lễ Quốc khánh 2/9 và 01 ngày liền kề (tự động nạp)",
+    }
+  );
+  return list;
+}
+
+/** Tự động thêm danh mục ngày nghỉ lễ, Tết Việt Nam cho một năm (không ghi đè mục đã có). */
+export async function seedVietnamHolidays(
+  year: number,
+  createdBy = "system"
+): Promise<{ added: number; skipped: number; year: number }> {
+  const presets = vietnamHolidaysForYear(year);
+  if (!presets.length) return { added: 0, skipped: 0, year };
+  const existing = await db.select().from(attHolidays);
+  const existingKeys = new Set(existing.map((h) => `${h.startDate}|${h.endDate}`));
+  const existingIds = new Set(existing.map((h) => h.id));
+  const now = Date.now();
+  let added = 0;
+  let skipped = 0;
+  for (const p of presets) {
+    const id = `hol-vn-${year}-${p.slug}`;
+    const key = `${p.startDate}|${p.endDate}`;
+    if (existingIds.has(id) || existingKeys.has(key)) {
+      skipped += 1;
+      continue;
+    }
+    await db
+      .insert(attHolidays)
+      .values({
+        id,
+        name: p.name,
+        startDate: p.startDate,
+        endDate: p.endDate,
+        dayType: p.dayType,
+        note: p.note,
+        createdBy,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing();
+    existingIds.add(id);
+    existingKeys.add(key);
+    added += 1;
+  }
+  return { added, skipped, year };
+}
+
 export async function ensureSeedData(): Promise<void> {
   try {
     const existing = await db.select({ id: attShifts.id }).from(attShifts).limit(1);
-    if (existing.length) return;
-    const now = Date.now();
-    await db.insert(attShifts).values(
-      DEFAULT_SHIFTS.map((s) => ({
-        id: `shift-${s.code.toLowerCase()}`,
-        code: s.code,
-        name: s.name,
-        startTime: s.startTime,
-        endTime: s.endTime,
-        crossesMidnight: String(crossesMidnight(s.startTime, s.endTime)),
-        hours: s.hours,
-        dayScope: s.dayScope,
-        coefficient: 1,
-        countsAsAdminDay: "false",
-        adminDayValue: 0,
-        color: s.color,
-        displayOrder: s.displayOrder,
-        status: "ACTIVE",
-        createdAt: now,
-        updatedAt: now,
-      }))
-    );
+    if (!existing.length) {
+      const now = Date.now();
+      await db.insert(attShifts).values(
+        DEFAULT_SHIFTS.map((s) => ({
+          id: `shift-${s.code.toLowerCase()}`,
+          code: s.code,
+          name: s.name,
+          startTime: s.startTime,
+          endTime: s.endTime,
+          crossesMidnight: String(crossesMidnight(s.startTime, s.endTime)),
+          hours: s.hours,
+          dayScope: s.dayScope,
+          coefficient: 1,
+          countsAsAdminDay: "false",
+          adminDayValue: 0,
+          color: s.color,
+          displayOrder: s.displayOrder,
+          status: "ACTIVE",
+          createdAt: now,
+          updatedAt: now,
+        }))
+      );
+    }
   } catch (err) {
     console.warn("[attendance] Không gieo được danh mục ca trực mặc định:", err);
+  }
+  // Tự động nạp ngày nghỉ lễ, Tết của năm hiện tại nếu năm đó chưa có dữ liệu lễ nào.
+  try {
+    const curYear = Number(vnDate().slice(0, 4));
+    const holidays = await db.select({ startDate: attHolidays.startDate }).from(attHolidays);
+    const hasCurYear = holidays.some((h) => String(h.startDate || "").startsWith(`${curYear}-`));
+    if (!hasCurYear) {
+      await seedVietnamHolidays(curYear, "system");
+    }
+  } catch (err) {
+    console.warn("[attendance] Không tự động nạp được ngày nghỉ lễ, Tết:", err);
   }
 }
 
@@ -971,13 +1126,19 @@ export function buildTimesheet(input: {
       }
 
       // --- Nghỉ phép -------------------------------------------------------
-      const leave = input.leaves.find(
+      const rawLeave = input.leaves.find(
         (l) =>
           l.employeeId === emp.id &&
           String(l.status || "").toUpperCase() === "APPROVED" &&
           l.fromDate <= date &&
           l.toDate >= date
       );
+      // Quy tắc chế độ nghỉ thai sản (và các loại nghỉ bật excludeWeekends):
+      // không chấm công / không đánh dấu ký hiệu nghỉ vào Thứ 7, Chủ nhật.
+      const leave =
+        rawLeave && !(isWeekendExcludedLeave(rawLeave.leaveType, settings.leaveTypes) && isSatOrSun(date))
+          ? rawLeave
+          : undefined;
       let leaveDays = 0;
       if (leave) {
         leaveDays = String(leave.session || "FULL").toUpperCase() === "FULL" ? 1 : workHours.halfDayValue;
@@ -1153,35 +1314,24 @@ export const BUILTIN_ROLES: Record<
   },
   MANAGER: {
     name: "Phụ trách khoa / bộ phận",
-    description: "Theo dõi và duyệt yêu cầu của cán bộ trong bộ phận mình phụ trách.",
-    scope: "DEPARTMENT",
-    tier: "MANAGER",
-    permissions: ["manage.view", "approvals.decide", "leave.record", "security.view"],
+    description: "Chấm công, xem lịch trực tháng, bảng công cá nhân và gửi yêu cầu, đơn nghỉ phép.",
+    scope: "SELF",
+    tier: "STAFF",
+    permissions: [],
   },
   APPROVER: {
     name: "Người duyệt",
-    description: "Duyệt đề nghị điều chỉnh, đổi ca, nghỉ phép và ca tự nhận của toàn trạm. Không sửa danh mục.",
-    scope: "ALL",
-    tier: "MANAGER",
-    permissions: ["manage.view", "approvals.decide", "security.view", "audits.view"],
+    description: "Chấm công, xem lịch trực tháng, bảng công cá nhân và gửi yêu cầu, đơn nghỉ phép.",
+    scope: "SELF",
+    tier: "STAFF",
+    permissions: [],
   },
   OFFICER: {
-    name: "Quản trị viên chấm công",
-    description:
-      "Vận hành hằng ngày: hồ sơ, lịch trực, lập đề nghị điều chỉnh, xử lý cảnh báo, duyệt thiết bị, QR tại Trạm. Không cấu hình an ninh, không phân vai trò.",
-    scope: "ALL",
-    tier: "MANAGER",
-    permissions: [
-      "manage.view",
-      "leave.record",
-      "employees.manage",
-      "roster.manage",
-      "timedata.edit",
-      "audits.view",
-      "security.view",
-      "security.review",
-      "kiosk.qr",
-    ],
+    name: "Cán bộ phụ trách",
+    description: "Chấm công, xem lịch trực tháng, bảng công cá nhân và gửi yêu cầu, đơn nghỉ phép.",
+    scope: "SELF",
+    tier: "STAFF",
+    permissions: [],
   },
   ADMIN: {
     name: "Quản trị hệ thống chấm công",

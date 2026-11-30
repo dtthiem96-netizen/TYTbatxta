@@ -45,9 +45,25 @@ export const reason = (code: string, level: RiskLevel, message: string): RiskRea
 export type QrMode = "OFF" | "OPTIONAL" | "REQUIRED";
 export type SelfieMode = "OFF" | "OPTIONAL" | "REQUIRED";
 
+export type StationSecurityConfig = {
+  stationCode: string;
+  stationName?: string;
+  enabled: boolean;
+  lat: number | null;
+  lng: number | null;
+  radiusM: number;
+  maxAccuracyM: number;
+  /** Bắt buộc chấm công bằng thiết bị đã gán cho điểm trạm này. */
+  restrictDevices: boolean;
+  /** Danh sách ID hoặc deviceHash thiết bị chấm công được phép tại điểm trạm này. */
+  allowedDeviceIds: string[];
+};
+
 export type SecuritySettings = {
-  /** Toạ độ Trạm và bán kính cho phép chấm (mét). */
+  /** Toạ độ Trạm mặc định và bán kính cho phép chấm (mét). */
   geofence: { enabled: boolean; lat: number | null; lng: number | null; radiusM: number; maxAccuracyM: number };
+  /** Cấu hình vị trí GPS và thiết bị chấm công riêng theo từng điểm trạm (key = stationCode). */
+  stationGeofences?: Record<string, StationSecurityConfig>;
   /** Bắt buộc thiết bị đã được Quản trị duyệt. */
   requireDevice: boolean;
   selfieMode: SelfieMode;
@@ -77,6 +93,7 @@ export type SecuritySettings = {
 
 export const DEFAULT_SECURITY: SecuritySettings = {
   geofence: { enabled: true, lat: null, lng: null, radiusM: 150, maxAccuracyM: 100 },
+  stationGeofences: {},
   requireDevice: true,
   selfieMode: "REQUIRED",
   qrMode: "OPTIONAL",
@@ -115,6 +132,28 @@ export function normalizeSecurity(input: unknown): SecuritySettings {
   const raw = (input && typeof input === "object" ? input : {}) as Record<string, any>;
   const g = (raw.geofence && typeof raw.geofence === "object" ? raw.geofence : {}) as Record<string, unknown>;
   const d = DEFAULT_SECURITY;
+  const stationGeofences: Record<string, StationSecurityConfig> = {};
+  if (raw.stationGeofences && typeof raw.stationGeofences === "object" && !Array.isArray(raw.stationGeofences)) {
+    for (const [rawCode, val] of Object.entries(raw.stationGeofences as Record<string, unknown>)) {
+      const code = String(rawCode || "").trim();
+      if (!code || !val || typeof val !== "object") continue;
+      const item = val as Record<string, unknown>;
+      const devices = Array.isArray(item.allowedDeviceIds)
+        ? [...new Set(item.allowedDeviceIds.map((x) => String(x || "").trim()).filter(Boolean))]
+        : [];
+      stationGeofences[code] = {
+        stationCode: code,
+        stationName: String(item.stationName || "").trim() || undefined,
+        enabled: bool(item.enabled, true),
+        lat: coord(item.lat, 90),
+        lng: coord(item.lng, 180),
+        radiusM: clamp(item.radiusM, 20, 5000, d.geofence.radiusM),
+        maxAccuracyM: clamp(item.maxAccuracyM, 10, 1000, d.geofence.maxAccuracyM),
+        restrictDevices: bool(item.restrictDevices, false),
+        allowedDeviceIds: devices,
+      };
+    }
+  }
   return {
     geofence: {
       enabled: bool(g.enabled, d.geofence.enabled),
@@ -123,6 +162,7 @@ export function normalizeSecurity(input: unknown): SecuritySettings {
       radiusM: clamp(g.radiusM, 20, 5000, d.geofence.radiusM),
       maxAccuracyM: clamp(g.maxAccuracyM, 10, 1000, d.geofence.maxAccuracyM),
     },
+    stationGeofences,
     requireDevice: bool(raw.requireDevice, d.requireDevice),
     selfieMode: mode(raw.selfieMode, ["OFF", "OPTIONAL", "REQUIRED"] as const, d.selfieMode),
     qrMode: mode(raw.qrMode, ["OFF", "OPTIONAL", "REQUIRED"] as const, d.qrMode),
@@ -201,8 +241,20 @@ export type GeofenceResult = {
  * nhưng cảnh báo Quản trị phải cấu hình), để triển khai không làm tê liệt việc
  * chấm công của cả trạm.
  */
-export function checkGeofence(settings: SecuritySettings, loc: Location | null): GeofenceResult {
-  const g = settings.geofence;
+export function checkGeofence(
+  settings: SecuritySettings,
+  loc: Location | null,
+  stationCode?: string | null
+): GeofenceResult {
+  const stMap = settings.stationGeofences || {};
+  const st = stationCode && stMap[stationCode] ? stMap[stationCode] : null;
+  const g = st && st.enabled && st.lat !== null && st.lng !== null
+    ? { enabled: true, lat: st.lat, lng: st.lng, radiusM: st.radiusM, maxAccuracyM: st.maxAccuracyM }
+    : settings.geofence;
+  const placeLabel = st && st.enabled && st.lat !== null && st.lng !== null
+    ? `điểm trạm ${st.stationName || st.stationCode}`
+    : "Trạm";
+
   if (!g.enabled) {
     return { configured: false, distanceM: null, inside: null, reasons: [] };
   }
@@ -237,11 +289,35 @@ export function checkGeofence(settings: SecuritySettings, loc: Location | null):
   const tolerance = Math.min(loc.accuracy, g.radiusM);
   const inside = distanceM - tolerance <= g.radiusM;
   if (!inside) {
-    reasons.push(reason("OUTSIDE_GEOFENCE", "RED", `Vị trí cách Trạm ${distanceM} m, ngoài bán kính cho phép ${g.radiusM} m.`));
+    reasons.push(reason("OUTSIDE_GEOFENCE", "RED", `Vị trí cách ${placeLabel} ${distanceM} m, ngoài bán kính cho phép ${g.radiusM} m.`));
   } else if (distanceM > g.radiusM) {
-    reasons.push(reason("GEOFENCE_EDGE", "YELLOW", `Vị trí ở rìa vùng chấm công (${distanceM} m, bán kính ${g.radiusM} m).`));
+    reasons.push(reason("GEOFENCE_EDGE", "YELLOW", `Vị trí ở rìa vùng chấm công ${placeLabel} (${distanceM} m, bán kính ${g.radiusM} m).`));
   }
   return { configured: true, distanceM, inside, reasons };
+}
+
+/** Kiểm tra thiết bị chấm công có được phép dùng tại điểm trạm của cán bộ hay không. */
+export function checkStationDevice(
+  settings: SecuritySettings,
+  stationCode: string | null | undefined,
+  deviceId: string | null | undefined,
+  deviceHash: string | null | undefined
+): RiskReason[] {
+  if (!stationCode) return [];
+  const st = (settings.stationGeofences || {})[stationCode];
+  if (!st || !st.restrictDevices) return [];
+  const allowed = st.allowedDeviceIds || [];
+  if (!allowed.length) return [];
+  const ok = (deviceId && allowed.includes(deviceId)) || (deviceHash && allowed.includes(deviceHash));
+  if (ok) return [];
+  const label = st.stationName || st.stationCode;
+  return [
+    reason(
+      "DEVICE_WRONG_STATION",
+      "RED",
+      `Thiết bị này chưa được cấu hình cho phép chấm công tại điểm trạm ${label}. Liên hệ Quản trị viên Admin.`
+    ),
+  ];
 }
 
 export type GpsContext = {

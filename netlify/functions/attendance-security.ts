@@ -58,6 +58,7 @@ import {
   num,
   periodDates,
   periodOf,
+  requireAdmin,
   requirePermission,
   resolveActor,
   str,
@@ -81,6 +82,7 @@ import {
   saveSecurity,
 } from "../lib/security.js";
 import { revokeSession, uaFamily } from "../lib/sessions.js";
+import { listStations } from "../lib/stations.js";
 
 const ALERT_STATUSES = new Set(["OPEN", "REVIEWING", "RESOLVED", "DISMISSED"]);
 const RESOLUTIONS = new Set(["VALID", "VIOLATION", "TECHNICAL", "OTHER"]);
@@ -104,13 +106,13 @@ async function assertInScope(actor: ActorContext, employeeId: string | null) {
 
 async function nameMap(ids: (string | null | undefined)[]) {
   const list = [...new Set(ids.filter(Boolean) as string[])];
-  const map = new Map<string, { name: string; code: string | null }>();
+  const map = new Map<string, { name: string; code: string | null; stationCode: string | null }>();
   if (!list.length) return map;
   const rows = await db
-    .select({ id: attEmployees.id, name: attEmployees.fullName, code: attEmployees.code })
+    .select({ id: attEmployees.id, name: attEmployees.fullName, code: attEmployees.code, stationCode: attEmployees.stationCode })
     .from(attEmployees)
     .where(inArray(attEmployees.id, list));
-  for (const r of rows) map.set(r.id, { name: r.name, code: r.code });
+  for (const r of rows) map.set(r.id, { name: r.name, code: r.code, stationCode: r.stationCode });
   return map;
 }
 
@@ -512,6 +514,7 @@ async function handleDevices(actor: ActorContext, status: string) {
       id: d.id,
       employeeId: d.employeeId,
       employeeName: d.employeeId ? names.get(d.employeeId)?.name || "" : "",
+      stationCode: d.employeeId ? names.get(d.employeeId)?.stationCode || "" : "",
       deviceHash: d.deviceHash,
       label: d.label,
       platform: d.platform,
@@ -559,7 +562,7 @@ async function enrollFromAttempt(actor: ActorContext, attemptId: number, employe
 }
 
 async function decideDevice(actor: ActorContext, body: Record<string, unknown>) {
-  requirePermission(actor, "security.review");
+  requireAdmin(actor);
   const id = str(body.id);
   const decision = str(body.decision).toUpperCase();
   const note = str(body.note).slice(0, 500);
@@ -836,8 +839,32 @@ async function revokeUserSession(actor: ActorContext, body: Record<string, unkno
 }
 
 async function handleSettingsView(actor: ActorContext) {
-  requirePermission(actor, "security.view");
-  return json({ success: true, settings: await getSecurity(), canConfigure: hasPermission(actor, "security.configure") });
+  requireAdmin(actor);
+  const [settings, stations, approvedRows] = await Promise.all([
+    getSecurity(),
+    listStations().catch(() => []),
+    db.select().from(attDevices).where(eq(attDevices.status, "APPROVED")).orderBy(desc(attDevices.createdAt)).limit(500),
+  ]);
+  const names = await nameMap(approvedRows.map((d) => d.employeeId));
+  return json({
+    success: true,
+    settings,
+    canConfigure: true,
+    stations: stations.map((s) => ({
+      code: s.stationCode,
+      name: s.stationName,
+      status: String(s.status || "ACTIVE").toUpperCase(),
+    })),
+    approvedDevices: approvedRows.map((d) => ({
+      id: d.id,
+      deviceHash: d.deviceHash,
+      label: d.label || "Thiết bị chấm công",
+      platform: d.platform || "",
+      employeeId: d.employeeId,
+      employeeName: d.employeeId ? names.get(d.employeeId)?.name || "" : "",
+      stationCode: d.employeeId ? names.get(d.employeeId)?.stationCode || "" : "",
+    })),
+  });
 }
 
 async function saveSettingsAction(actor: ActorContext, body: Record<string, unknown>) {
@@ -958,6 +985,8 @@ export default async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: JSON_HEADERS, status: 204 });
   try {
     const actor = await resolveActor(req);
+    // Chỉ tài khoản Admin mới được truy cập phân hệ An toàn chấm công và duyệt thiết bị chấm công.
+    requireAdmin(actor);
     const url = new URL(req.url);
     if (req.method === "GET") {
       const view = str(url.searchParams.get("view")) || "dashboard";

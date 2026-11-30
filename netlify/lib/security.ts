@@ -140,6 +140,7 @@ export const ALERT_CATEGORIES: Record<string, string> = {
   DEVICE_UNREGISTERED: "Thiết bị lạ",
   DEVICE_PENDING: "Thiết bị chờ duyệt",
   DEVICE_REVOKED: "Thiết bị bị thu hồi",
+  DEVICE_WRONG_STATION: "Thiết bị không thuộc điểm trạm",
   DEVICE_SIGNATURE: "Chữ ký thiết bị sai",
   SHARED_DEVICE: "Một thiết bị nhiều tài khoản",
   MANY_DEVICES: "Một tài khoản nhiều thiết bị",

@@ -71,8 +71,10 @@ import {
   evaluatePunch,
   findEmployee,
   getSettings,
+  isSatOrSun,
   isValidDate,
   isValidPeriod,
+  isWeekendExcludedLeave,
   json,
   listHolidays,
   listRoles,
@@ -916,6 +918,31 @@ async function handlePunch(req: Request, actor: ActorContext, body: Record<strin
   const holidays = await listHolidays();
   const dayType = classifyDay(today, buildHolidayMap(holidays), settings.workHours);
   const extra: RiskReason[] = [];
+
+  // Quy tắc nghỉ thai sản: không chấm công đánh dấu vào Thứ 7, Chủ nhật.
+  if (isSatOrSun(today)) {
+    const todayLeaves = await db
+      .select()
+      .from(attLeaves)
+      .where(
+        and(
+          eq(attLeaves.employeeId, employee.id),
+          eq(attLeaves.status, "APPROVED"),
+          lte(attLeaves.fromDate, today),
+          gte(attLeaves.toDate, today)
+        )
+      );
+    if (todayLeaves.some((l) => isWeekendExcludedLeave(l.leaveType, settings.leaveTypes))) {
+      extra.push(
+        reason(
+          "OUTSIDE_SHIFT",
+          "RED",
+          "Cán bộ đang trong chế độ nghỉ thai sản, không chấm công đánh dấu vào Thứ 7, Chủ nhật."
+        )
+      );
+    }
+  }
+
   if (dayType !== "WEEKDAY" && !settings.workHours.allowPunchOnNonWorkday) {
     extra.push(
       reason(
@@ -1630,10 +1657,13 @@ async function handleSubmitLeave(actor: ActorContext, body: Record<string, unkno
 
   // Số ngày nghỉ đếm theo ngày làm việc trong tuần, không đếm T7/CN và ngày lễ.
   const holidayMap = buildHolidayMap(await listHolidays());
+  const excludeWknd = isWeekendExcludedLeave(type.code, settings.leaveTypes);
   let days = 0;
   let cursor = fromDate;
   for (let guard = 0; guard < 400; guard++) {
-    if (classifyDay(cursor, holidayMap, settings.workHours) === "WEEKDAY") days += 1;
+    if (classifyDay(cursor, holidayMap, settings.workHours) === "WEEKDAY" && !(excludeWknd && isSatOrSun(cursor))) {
+      days += 1;
+    }
     if (cursor >= toDate) break;
     cursor = addDays(cursor, 1);
   }
