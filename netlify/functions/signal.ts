@@ -583,6 +583,32 @@ function servesAllStations(ctx: AuthContext): boolean {
   return scopes.includes("doctor") || scopes.includes("admin");
 }
 
+/**
+ * Tài khoản CHỈ có quyền Bác sĩ tuyến trên với cuộc gọi này: không phải Quản trị,
+ * và không phải cán bộ được gán đúng điểm trạm mà người dân đã gọi tới.
+ *
+ * Người dân không gọi thẳng lên tuyến trên: ca chỉ tới được phòng khám tuyến trên
+ * khi cán bộ điểm trạm (hoặc Quản trị) bấm "Chuyển tuyến trên" (action consult),
+ * hoặc khi điểm trạm đã tiếp nhận và đang khám. Hàm này là chốt chặn ở máy chủ để
+ * một tài khoản tuyến trên không tự nhấc máy một cuộc gọi còn đang đổ chuông về trạm.
+ */
+function superiorOnlyFor(ctx: AuthContext, roomStation: string): boolean {
+  const scopes = scopesFor(ctx.user);
+  if (scopes.includes("admin")) return false;
+  if (!scopes.includes("doctor")) return false;
+  const bound = boundStation(ctx);
+  const origin = String(roomStation || "").trim().toUpperCase();
+  return !(scopes.includes("station") && bound && bound === origin);
+}
+
+function notTransferred() {
+  return json({
+    ok: false,
+    code: "NOT_TRANSFERRED",
+    error: "Cuộc gọi này chưa được điểm trạm chuyển lên tuyến trên. Bác sĩ tuyến trên chỉ vào khi cán bộ điểm trạm hoặc Quản trị bấm \"Chuyển tuyến trên\"."
+  }, 403);
+}
+
 /** Điểm trạm CMS Quản trị đã chỉ định cho tài khoản này. */
 function boundStation(ctx: AuthContext): string {
   return String(ctx.user.stationCode || "").trim().toUpperCase();
@@ -669,6 +695,12 @@ async function handleAccept(
   const stations = await stationMapCached(now);
   const denied = stationDenial(ctx, room.stationCode || "", room.ringingSince, stations, now);
   if (denied) return denied;
+
+  // Tuyến trên không tự nhận cuộc gọi đang đổ chuông về điểm trạm.
+  const stillRinging = RINGING_STATES.includes(String(room.routingState || "WAITING").toUpperCase());
+  if (stillRinging && !room.consultRequestedAt && superiorOnlyFor(ctx, room.stationCode || "")) {
+    return notTransferred();
+  }
 
   const claimed = await db
     .update(telehealthRooms)
