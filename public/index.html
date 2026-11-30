@@ -3146,7 +3146,7 @@
             </div>
             <div id="news-reader-body" class="px-5 md:px-8 py-5 overflow-y-auto" style="flex:1 1 auto;min-height:0"></div>
             <div class="px-5 md:px-8 py-3 border-t border-gray-100 flex items-center justify-between gap-2 bg-gray-50">
-                <span id="news-reader-date" class="text-sm font-bold text-gray-600"></span>
+                <span class="text-sm font-bold text-gray-600 flex flex-wrap items-center gap-x-4 gap-y-1"><span id="news-reader-date"></span><span id="news-reader-views"></span></span>
                 <button id="news-reader-share" class="text-medical-700 hover:text-white hover:bg-medical-600 transition flex items-center gap-1.5 bg-medical-50 px-3 py-2 rounded-xl border border-medical-300 text-sm font-bold">
                     <i class="fas fa-share-alt"></i> Chia sẻ
                 </button>
@@ -4513,7 +4513,7 @@
                     <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
                         <div class="p-4 bg-gray-50 border-b border-gray-200 flex justify-between items-center">
                             <h3 class="font-bold text-sm text-gray-700 uppercase tracking-wider"><i class="fas fa-list mr-1.5"></i>Danh sách Bản tin & Thông báo đã đăng</h3>
-                            <span class="text-xs bg-medical-100 text-medical-700 font-bold px-2.5 py-1 rounded-full"><i class="fas fa-circle-info mr-1"></i>Lượt xem: chưa có dữ liệu thật</span>
+                            <span class="text-xs bg-medical-100 text-medical-700 font-bold px-2.5 py-1 rounded-full"><i class="far fa-eye mr-1"></i>Lượt xem: số lần người dân mở đọc bài (từ 30/11/2026)</span>
                         </div>
                         <div class="overflow-x-auto">
                             <table class="w-full text-left border-collapse">
@@ -5479,6 +5479,30 @@
             { id: 'APP1', patientName: 'Nguyễn Văn Minh', phone: '0981234567', service: 'Phòng Khám Chung / Đa Khoa', appointmentDate: '27/07/2026', symptoms: 'Sốt nhẹ, mệt mỏi, khó thở nhẹ', isTelehealth: 'true', status: 'PENDING', roomId: 'room-tytbatxat01', ts: Date.now() - 3600000 },
             { id: 'APP2', patientName: 'Trần Thị Hoa', phone: '0912345678', service: 'Phòng Khám Sản - Phụ Khoa', appointmentDate: '27/07/2026', symptoms: 'Khám thai định kỳ', isTelehealth: 'false', status: 'PENDING', roomId: 'room-tytbatxat02', ts: Date.now() - 7200000 }
         ];
+
+        /* Lượt xem thật của bản tin: { "<id>": số lần người dân mở đọc }, nạp từ /api/cms. */
+        let newsViews = {};
+        window.tytNewsViewsLabel = function(id) {
+            const v = Number(newsViews[String(id)] || 0);
+            return v > 0 ? `<span class="whitespace-nowrap" title="Số lần người dân mở đọc bài"><i class="far fa-eye mr-1"></i>${v.toLocaleString('vi-VN')} lượt xem</span>` : '';
+        };
+        /* Ghi nhận 1 lượt xem khi mở cửa sổ đọc. Mỗi bài chỉ gửi 1 lần trong một
+           phiên trình duyệt; máy chủ còn chặn đếm lặp theo IP (xem /api/views). */
+        window.tytCountNewsView = function(id) {
+            const key = 'tyt-viewed-news-' + id;
+            try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch (e) {}
+            fetch('/api/views', {
+                method: 'POST', keepalive: true,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ type: 'news', id: String(id) })
+            }).then(r => r.ok ? r.json() : null).then(d => {
+                if (!d || typeof d.views !== 'number') return;
+                newsViews[String(id)] = d.views;
+                const el = document.getElementById('news-reader-views');
+                if (el && el.dataset.id === String(id)) el.innerHTML = window.tytNewsViewsLabel(id);
+                document.querySelectorAll(`[data-news-views="${String(id)}"]`).forEach(x => { x.innerHTML = window.tytNewsViewsLabel(id); });
+            }).catch(() => {});
+        };
 
         let newsData = [
             { id: 'N3', title: 'Cảnh báo khẩn: Gia tăng ca mắc sốt xuất huyết tại địa bàn xã', description: 'Trạm Y tế Bát Xát khuyến cáo bà con diệt bọ gậy, dọn dẹp vật chứa nước.', date: '29/05/2026', icon: 'fa-mosquito', color: 'red', ts: 3 },
@@ -6674,6 +6698,9 @@
             const share = document.getElementById('news-reader-share');
             if (title) title.innerHTML = n.title || 'Bản tin';
             if (date) date.innerHTML = `<i class="far fa-clock mr-1"></i> ${n.date || ''}`;
+            const viewsEl = document.getElementById('news-reader-views');
+            if (viewsEl) { viewsEl.dataset.id = String(n.id); viewsEl.innerHTML = window.tytNewsViewsLabel(n.id); }
+            window.tytCountNewsView(n.id);
             if (share) share.onclick = () => window.openShareNewsModal(n.id);
             if (body) {
                 const imgs = window.newsImageList(n);
@@ -6868,7 +6895,7 @@
                             </button>
                             ${window.renderNewsThumb(n)}
                             <div class="text-xs font-bold text-gray-400 mt-3 uppercase tracking-wider flex items-center justify-between">
-                                <span><i class="far fa-clock mr-1"></i> ${n.date}</span>
+                                <span class="flex flex-wrap gap-x-3"><span><i class="far fa-clock mr-1"></i> ${n.date}</span><span data-news-views="${n.id}">${window.tytNewsViewsLabel(n.id)}</span></span>
                                 <button onclick="window.openShareNewsModal('${n.id}')" class="text-medical-600 hover:text-medical-800 transition flex items-center gap-1.5 bg-medical-50 hover:bg-medical-100 px-3 py-1.5 rounded-xl border border-medical-200">
                                     <i class="fas fa-share-alt"></i> Chia sẻ
                                 </button>
@@ -6940,7 +6967,7 @@
                             ${window.renderNewsThumb(n)}
                         </div>
                         <div class="text-sm font-bold text-gray-600 mt-3 pt-3 border-t border-gray-100 flex items-center justify-between gap-2">
-                            <span><i class="far fa-clock mr-1"></i> ${n.date}</span>
+                            <span class="flex flex-wrap gap-x-3"><span><i class="far fa-clock mr-1"></i> ${n.date}</span><span data-news-views="${n.id}">${window.tytNewsViewsLabel(n.id)}</span></span>
                             <button onclick="window.openShareNewsModal('${n.id}')" class="text-medical-700 hover:text-white hover:bg-medical-600 transition flex items-center gap-1.5 bg-medical-50 px-3 py-2 rounded-xl border border-medical-300 text-sm font-bold">
                                 <i class="fas fa-share-alt"></i> Chia sẻ
                             </button>
@@ -6973,10 +7000,10 @@
                         collection: 'vaccines'
                     });
                 });
-                /* Trước đây cột "Lượt xem" là số GIẢ LẬP tính từ ts (ts*17+3, ts*23+7),
-                   không đo lượt xem nào cả. Hệ thống chưa có nơi lưu lượt xem thật nên
-                   cột này ghi rõ "Chưa ghi nhận" thay vì tự tạo số liệu; danh sách xếp
-                   theo thời gian đăng, mới nhất lên đầu. */
+                /* Cột "Lượt xem" là số THẬT: số lần người dân mở cửa sổ đọc bản tin trên
+                   trang công khai (bảng content_views, ghi qua /api/views, đếm từ
+                   30/11/2026). Lịch tiêm hiện thẳng trên trang, không có trang đọc
+                   riêng nên không có lượt xem. Danh sách xếp mới nhất lên đầu. */
                 combinedList.sort((a, b) => b.ts - a.ts);
 
                 newsAdm.innerHTML = combinedList.map(item => `
@@ -6988,9 +7015,9 @@
                         <td class="p-4 text-center">
                             <span class="px-2.5 py-1 text-xs font-bold rounded-full border ${item.typeClass}">${item.type}</span>
                         </td>
-                        <td class="p-4 text-center text-xs font-semibold text-gray-400" title="Hệ thống chưa lưu lượt xem thật của nội dung này">
-                            <i class="far fa-eye-slash mr-1"></i> Chưa ghi nhận
-                        </td>
+                        ${item.collection === 'news'
+                            ? `<td class="p-4 text-center text-sm font-bold text-gray-800" title="Số lần người dân mở đọc bài"><i class="far fa-eye mr-1 text-medical-600"></i>${Number(newsViews[String(item.id)] || 0).toLocaleString('vi-VN')}</td>`
+                            : `<td class="p-4 text-center text-xs font-semibold text-gray-400" title="Lịch tiêm hiện trực tiếp trên trang, không có trang đọc riêng">—</td>`}
                         <td class="p-4 text-center whitespace-nowrap">
                             ${item.collection === 'news' ? `<button type="button" onclick="window.editNews('${item.id}')" class="text-medical-700 bg-white hover:bg-medical-600 hover:text-white px-3 py-1.5 rounded-lg transition text-xs font-bold border border-medical-200 shadow-sm mr-1"><i class="fas fa-pen"></i> Sửa</button>` : ''}
                             <button type="button" onclick="window.deleteItem('${item.collection}', '${item.id}')" class="text-red-500 bg-white hover:bg-red-500 hover:text-white px-3 py-1.5 rounded-lg transition text-xs font-bold border border-red-200 shadow-sm"><i class="fas fa-trash-alt"></i> Xóa</button>
@@ -7200,6 +7227,7 @@
                 if (!res.ok) return;
                 const data = await res.json();
                 if (Array.isArray(data.appointments)) appointmentsData = data.appointments;
+                if (data.views && data.views.news) newsViews = data.views.news;
                 if (Array.isArray(data.prescriptionSigners)) prescriptionSignersData = data.prescriptionSigners;
                 if (Array.isArray(data.users) && data.users.length && 'email' in data.users[0]) adminUsers = data.users;
                 if (typeof window.renderAll === 'function') window.renderAll();
@@ -14446,6 +14474,7 @@ table.lay td { border: none; padding: 0; vertical-align: top; }
                 const data = await cmsBootstrapPromise;
                 if (data) {
                     if (data.news) newsData = data.news;
+                    if (data.views && data.views.news) newsViews = data.views.news;
                     if (data.vaccines) vaccineScheduleData = data.vaccines;
                     if (data.documents) documentsData = data.documents;
                     if (data.services) serviceManagers = data.services;

@@ -32,6 +32,7 @@ import signal from "../netlify/functions/signal";
 import stationAuth from "../netlify/functions/station-auth";
 import stationRooms from "../netlify/functions/station-rooms";
 import video from "../netlify/functions/video";
+import views from "../netlify/functions/views";
 import vitals from "../netlify/functions/vitals";
 import migrate from "./migrate";
 
@@ -60,6 +61,7 @@ const ROUTES = new Map<string, Handler>([
   ["/api/station-auth", stationAuth],
   ["/api/station-rooms", stationRooms],
   ["/api/video", video],
+  ["/api/views", views],
   ["/api/vitals", vitals],
   ["/api/migrate", migrate]
 ]);

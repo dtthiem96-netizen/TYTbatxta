@@ -1286,3 +1286,13 @@ export const attDutyRules = pgTable(
   },
   (table) => [index("att_duty_rules_station_idx").on(table.stationCode, table.shiftId)]
 );
+
+/* Lượt xem THẬT của nội dung công khai: mỗi lần người dân mở cửa sổ đọc một
+   bản tin, trình duyệt gửi /api/views và dòng tương ứng tăng 1. Khoá dạng
+   "<loại>:<id>" (ví dụ "news:N3") để sau này đếm thêm loại khác không cần
+   đổi bảng. Không lưu IP hay thông tin người đọc. */
+export const contentViews = pgTable("content_views", {
+  key: text("key").primaryKey(),
+  count: bigint("count", { mode: "number" }).notNull().default(0),
+  updatedAt: bigint("updated_at", { mode: "number" }),
+});
