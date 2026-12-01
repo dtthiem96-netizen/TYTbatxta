@@ -2035,25 +2035,41 @@
   //  THÔNG BÁO
   // =========================================================================
 
+  var NT_PAGE_SIZE = 10;
+  var NT = { rows: [], page: 1 };
+
   function loadNotifications() {
     el('ccNotifyList').innerHTML = spinner();
+    el('ccNotifyPager').innerHTML = '';
     api('staff', { query: { view: 'notifications' } }).then(function (data) {
-      var rows = data.notifications || [];
-      el('ccNotifyList').innerHTML = rows.length ? rows.map(function (n) {
-        var tone = { INFO: 'fa-circle-info text-medical-600', APPROVAL: 'fa-clipboard-check text-amber-600', ALERT: 'fa-triangle-exclamation text-red-600' };
-        return '<div class="bg-white rounded-xl shadow-sm p-4 flex gap-3 ' + (n.read ? 'opacity-70' : '') + '">' +
-          '<i class="fas ' + (tone[n.kind] || tone.INFO) + ' mt-1"></i>' +
-          '<div class="flex-1 min-w-0">' +
-          '<p class="font-semibold text-sm text-slate-800">' + esc(n.title) + '</p>' +
-          '<p class="text-xs text-slate-600 mt-0.5">' + esc(n.body) + '</p>' +
-          '<p class="text-[11px] text-slate-400 mt-1">' + esc(fmtTimestamp(n.ts)) + '</p></div>' +
-          (n.read ? '' : '<span class="w-2 h-2 rounded-full bg-red-500 mt-2"></span>') +
-          '</div>';
-      }).join('') : emptyBox('Chưa có thông báo nào.');
+      NT.rows = data.notifications || [];
+      NT.page = 1;
+      renderNotifications();
     }).catch(function (err) {
       el('ccNotifyList').innerHTML = emptyBox(err.message || 'Không tải được thông báo.');
       fail(err);
     });
+  }
+
+  function renderNotifications() {
+    var rows = NT.rows;
+    var pages = Math.max(1, Math.ceil(rows.length / NT_PAGE_SIZE));
+    if (NT.page > pages) NT.page = pages;
+    if (NT.page < 1) NT.page = 1;
+    var from = (NT.page - 1) * NT_PAGE_SIZE;
+    var tone = { INFO: 'fa-circle-info text-medical-600', APPROVAL: 'fa-clipboard-check text-amber-600', ALERT: 'fa-triangle-exclamation text-red-600' };
+    el('ccNotifyList').innerHTML = rows.length ? rows.slice(from, from + NT_PAGE_SIZE).map(function (n) {
+      return '<div class="bg-white rounded-xl shadow-sm px-4 py-2.5 flex gap-3 ' + (n.read ? 'opacity-70' : '') + '">' +
+        '<i class="fas ' + (tone[n.kind] || tone.INFO) + ' mt-1"></i>' +
+        '<div class="flex-1 min-w-0">' +
+        '<div class="flex flex-wrap items-baseline gap-x-2">' +
+        '<p class="font-semibold text-sm text-slate-800">' + esc(n.title) + '</p>' +
+        '<p class="text-[11px] text-slate-400 ml-auto">' + esc(fmtTimestamp(n.ts)) + '</p></div>' +
+        '<p class="text-xs text-slate-600 mt-0.5">' + esc(n.body) + '</p></div>' +
+        (n.read ? '' : '<span class="w-2 h-2 rounded-full bg-red-500 mt-2 shrink-0"></span>') +
+        '</div>';
+    }).join('') : emptyBox('Chưa có thông báo nào.');
+    el('ccNotifyPager').innerHTML = pagerHtml('notify-page', NT.page, pages, rows.length);
   }
 
   function markNotificationsRead() {
@@ -2080,17 +2096,17 @@
     api('admin', { query: { view: 'overview' } }).then(function (data) {
       var s = data.summary;
       var cards = [
-        { label: 'Tổng cán bộ trong tầm quản lý', value: s.total, tone: 'text-slate-800' },
-        { label: 'Đã chấm công hôm nay', value: s.punched, tone: 'text-emerald-700' },
-        { label: 'Chưa chấm công', value: s.notPunched, tone: 'text-red-700' },
+        { label: 'Tổng cán bộ', value: s.total, tone: 'text-slate-800' },
+        { label: 'Đã chấm hôm nay', value: s.punched, tone: 'text-emerald-700' },
+        { label: 'Chưa chấm', value: s.notPunched, tone: 'text-red-700' },
         { label: 'Đi muộn', value: s.late, tone: 'text-amber-700' },
         { label: 'Đang nghỉ phép', value: s.onLeave, tone: 'text-amber-700' },
-        { label: 'Có ca trực hôm nay', value: s.onDuty, tone: 'text-indigo-700' },
+        { label: 'Có ca trực', value: s.onDuty, tone: 'text-indigo-700' },
         { label: 'Đã bấm nhận ca', value: s.dutyCheckedIn, tone: 'text-indigo-700' },
         { label: 'Việc chờ duyệt', value: s.pendingRequests + s.pendingLeaves, tone: 'text-medical-700' }
       ];
       el('ccManageSummary').innerHTML =
-        '<div class="col-span-2 md:col-span-4 bg-white rounded-xl shadow-sm p-4 flex flex-wrap items-center gap-3">' +
+        '<div class="col-span-4 lg:col-span-8 bg-white rounded-xl shadow-sm px-3 py-2 flex flex-wrap items-center gap-2">' +
         '<span class="font-bold text-slate-800">Hôm nay ' + esc(fmtDateVN(data.today)) + '</span>' +
         badge(WEEKDAY_NAMES[num(data.weekday, 0)], 'bg-slate-100 text-slate-700') +
         badge(DAY_TYPE_LABEL[data.dayType] || data.dayType, data.dayType === 'WEEKDAY' ? 'bg-medical-100 text-medical-800' : 'bg-amber-100 text-amber-800') +
@@ -2099,16 +2115,16 @@
         (data.locked ? badge('Kỳ đã khoá', 'bg-slate-800 text-white') : '') +
         '</div>' +
         cards.map(function (c) {
-          return '<div class="bg-white rounded-xl shadow-sm p-3">' +
-            '<p class="text-[11px] text-slate-500 leading-tight">' + esc(c.label) + '</p>' +
-            '<p class="text-2xl font-black ' + c.tone + '">' + esc(String(c.value)) + '</p></div>';
+          return '<div class="bg-white rounded-xl shadow-sm px-2.5 py-2 min-w-0">' +
+            '<p class="text-[10px] text-slate-500 leading-tight truncate" title="' + esc(c.label) + '">' + esc(c.label) + '</p>' +
+            '<p class="text-xl font-black leading-tight ' + c.tone + '">' + esc(String(c.value)) + '</p></div>';
         }).join('');
 
       var rows = data.rows || [];
       S.overviewRows = rows;
       var notPunched = data.notPunched || [];
       var bulkToolbar = isAdmin()
-        ? '<div class="mb-3 flex flex-wrap items-center gap-2">' +
+        ? '<div class="mb-2 flex flex-wrap items-center gap-1.5">' +
           '<button type="button" data-cc-act="punch-bulk-add" class="px-3 py-1.5 bg-medical-600 hover:bg-medical-700 text-white rounded-lg text-xs font-semibold">' +
           '<i class="fas fa-layer-group mr-1"></i>Bổ sung lượt chấm hàng loạt</button>' +
           '<button type="button" data-cc-act="manage-select-all" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs">Chọn tất cả</button>' +
@@ -2117,23 +2133,23 @@
           '</div>'
         : '';
       var notPunchedHtml = notPunched.length
-        ? '<div class="mb-4 p-3 rounded-xl bg-red-50 border border-red-200">' +
-          '<p class="text-sm font-bold text-red-800 mb-1"><i class="fas fa-user-clock mr-1"></i>Chưa chấm công hôm nay (' + notPunched.length + ' người)</p>' +
+        ? '<div class="mb-2 px-3 py-2 rounded-xl bg-red-50 border border-red-200">' +
+          '<p class="text-xs font-bold text-red-800 mb-0.5"><i class="fas fa-user-clock mr-1"></i>Chưa chấm công hôm nay (' + notPunched.length + ' người)</p>' +
           '<p class="text-xs text-red-700">' + notPunched.map(function (r) {
             return esc(r.fullName) + (r.onDuty ? ' (có ca trực)' : '');
           }).join(', ') + '</p></div>'
         : (data.expectAdminWork
-          ? '<div class="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-800">' +
+          ? '<div class="mb-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">' +
             '<i class="fas fa-circle-check mr-1"></i>Toàn bộ cán bộ trong tầm quản lý đã chấm công.</div>'
           : '');
 
       el('ccManageTable').innerHTML = bulkToolbar + notPunchedHtml + (rows.length
-        ? '<table class="w-full text-sm min-w-[760px]"><thead><tr class="bg-slate-50 text-slate-600 text-xs uppercase">' +
-          (isAdmin() ? '<th class="px-2 py-2 text-center w-8">Chọn</th>' : '') +
-          '<th class="px-2 py-2 text-left">Mã</th><th class="px-2 py-2 text-left">Họ và tên</th>' +
-          '<th class="px-2 py-2 text-left">Bộ phận</th><th class="px-2 py-2">Giờ vào</th>' +
-          '<th class="px-2 py-2">Giờ ra</th><th class="px-2 py-2 text-left">Tình trạng</th>' +
-          '<th class="px-2 py-2">Thao tác</th></tr></thead><tbody>' +
+        ? '<div class="overflow-auto max-h-[72vh] rounded-lg border border-slate-100">' +
+          '<table class="w-full text-xs min-w-[600px]"><thead class="sticky top-0 z-10"><tr class="bg-slate-50 text-slate-600 text-[11px] uppercase">' +
+          (isAdmin() ? '<th class="px-2 py-1.5 text-center w-8"><span class="sr-only">Chọn</span></th>' : '') +
+          '<th class="px-2 py-1.5 text-left">Mã</th><th class="px-2 py-1.5 text-left">Họ và tên / bộ phận</th>' +
+          '<th class="px-2 py-1.5">Vào</th><th class="px-2 py-1.5">Ra</th>' +
+          '<th class="px-2 py-1.5 text-left">Tình trạng</th><th class="px-2 py-1.5"></th></tr></thead><tbody>' +
           rows.map(function (r) {
             var tags = [];
             if (!r.punched) tags.push(badge('Chưa chấm', 'bg-red-100 text-red-800'));
@@ -2142,35 +2158,50 @@
             if (r.onLeave) tags.push(badge('Nghỉ phép', 'bg-slate-100 text-slate-700'));
             if (r.onDuty) tags.push(badge(r.dutyCheckedIn ? 'Đang trực' : 'Có ca trực', 'bg-indigo-100 text-indigo-800'));
             if (!tags.length) tags.push(badge('Bình thường', 'bg-emerald-100 text-emerald-800'));
-            return '<tr class="border-t border-slate-100">' +
-              (isAdmin() ? '<td class="px-2 py-2 text-center"><input type="checkbox" data-cc-bulk-emp="' + esc(r.employeeId) + '" data-punched="' + (r.punched ? '1' : '0') + '"></td>' : '') +
-              '<td class="px-2 py-2 text-xs text-slate-500">' + esc(r.code) + '</td>' +
-              '<td class="px-2 py-2 font-medium text-slate-800">' + esc(r.fullName) +
-              (r.position ? '<span class="block text-[11px] text-slate-400">' + esc(r.position) + '</span>' : '') + '</td>' +
-              '<td class="px-2 py-2 text-xs text-slate-600">' + esc(r.departmentName) + '</td>' +
-              '<td class="px-2 py-2 text-center tabular-nums">' + esc(r.firstIn || '—') + '</td>' +
-              '<td class="px-2 py-2 text-center tabular-nums">' + esc(r.lastOut || '—') + '</td>' +
-              '<td class="px-2 py-2"><div class="flex flex-wrap gap-1">' + tags.join(' ') + '</div></td>' +
-              '<td class="px-2 py-2 text-center whitespace-nowrap">' +
+            return '<tr class="border-t border-slate-100 hover:bg-slate-50">' +
+              (isAdmin() ? '<td class="px-2 py-1 text-center"><input type="checkbox" data-cc-bulk-emp="' + esc(r.employeeId) + '" data-punched="' + (r.punched ? '1' : '0') + '"></td>' : '') +
+              '<td class="px-2 py-1 text-[11px] text-slate-500">' + esc(r.code) + '</td>' +
+              '<td class="px-2 py-1"><span class="font-medium text-slate-800">' + esc(r.fullName) + '</span>' +
+              '<span data-cc-pending-emp="' + esc(r.employeeId) + '"></span>' +
+              '<span class="block text-[11px] text-slate-400 leading-tight">' + esc([r.position, r.departmentName].filter(Boolean).join(' · ')) + '</span></td>' +
+              '<td class="px-2 py-1 text-center tabular-nums">' + esc(r.firstIn || '—') + '</td>' +
+              '<td class="px-2 py-1 text-center tabular-nums">' + esc(r.lastOut || '—') + '</td>' +
+              '<td class="px-2 py-1"><div class="flex flex-wrap gap-1">' + tags.join(' ') + '</div></td>' +
+              '<td class="px-2 py-1 text-center whitespace-nowrap">' +
               '<button type="button" data-cc-act="employee-detail" data-id="' + esc(r.employeeId) +
-              '" class="text-xs text-medical-600 hover:underline font-medium">Xem chi tiết công &amp; trực</button></td></tr>';
-          }).join('') + '</tbody></table>'
+              '" title="Xem chi tiết công &amp; trực" class="text-xs text-medical-600 hover:underline font-medium">' +
+              '<i class="fas fa-magnifying-glass mr-1"></i>Chi tiết</button></td></tr>';
+          }).join('') + '</tbody></table></div>'
         : emptyBox('Không có cán bộ nào trong tầm quản lý.'));
+      paintPendingBadges();
     }).catch(function (err) {
       el('ccManageTable').innerHTML = emptyBox(err.message || 'Không tải được số liệu điều hành.');
       fail(err);
     });
   }
 
+  // ---- Chờ duyệt: lọc theo cán bộ / loại việc, duyệt hàng loạt, phân trang ----
+  var AP_PAGE_SIZE = 10;
+  var AP_KIND_FILTER = {
+    ADJUST_PUNCH: 'Điều chỉnh chấm công',
+    SWAP_DUTY: 'Đổi ca trực',
+    ADMIN_ADJUST: 'Quản trị lập (chờ người thứ hai)',
+    LEAVE: 'Đơn nghỉ phép'
+  };
+  var AP = { items: [], status: 'PENDING', page: 1, sel: {}, loaded: false };
+
   function loadApprovals() {
     if (!can('approvals.decide')) {
       el('ccApprovalList').innerHTML = emptyBox('Vai trò của bạn không có quyền duyệt yêu cầu.');
+      el('ccApprovalBulk').innerHTML = '';
+      el('ccApprovalPager').innerHTML = '';
       return;
     }
     var status = el('ccApprovalStatus').value;
     el('ccApprovalList').innerHTML = spinner();
+    el('ccApprovalPager').innerHTML = '';
     api('admin', { query: { view: 'approvals', status: status } }).then(function (data) {
-      var html = '';
+      var items = [];
       (data.requests || []).forEach(function (r) {
         var detail;
         if (r.kind === 'ADJUST_PUNCH') {
@@ -2183,29 +2214,234 @@
         } else {
           detail = 'Ca ' + (r.shiftName || '') + ' ngày ' + fmtDateVN(r.targetDate) + ' chuyển cho ' + (r.toEmployeeName || '');
         }
-        html += approvalCard({
-          kind: KIND_LABEL[r.kind] || r.kind, who: r.employeeName + ' (' + r.employeeCode + ')',
+        items.push({
+          key: 'decide-request|' + r.id, act: 'decide-request', id: r.id,
+          employeeId: r.employeeId, employeeName: r.employeeName, employeeCode: r.employeeCode,
+          kindKey: r.kind, kind: AP_KIND_FILTER[r.kind] || KIND_LABEL[r.kind] || r.kind,
           detail: detail, reason: r.reason, status: r.status, createdAt: r.createdAt,
-          decidedByName: r.decidedByName, decisionNote: r.decisionNote,
-          act: 'decide-request', id: r.id
+          decidedByName: r.decidedByName, decisionNote: r.decisionNote
         });
       });
       (data.leaves || []).forEach(function (l) {
-        html += approvalCard({
-          kind: 'Đơn nghỉ: ' + (l.leaveTypeName || l.leaveType),
-          who: l.employeeName + ' (' + l.employeeCode + ')',
+        items.push({
+          key: 'decide-leave|' + l.id, act: 'decide-leave', id: l.id,
+          employeeId: l.employeeId, employeeName: l.employeeName, employeeCode: l.employeeCode,
+          kindKey: 'LEAVE', kind: 'Nghỉ: ' + (l.leaveTypeName || l.leaveType),
           detail: 'Từ ' + fmtDateVN(l.fromDate) + ' đến ' + fmtDateVN(l.toDate) + ' - ' + fmtNum(l.days) + ' ngày' +
             (l.session !== 'FULL' ? ' (' + (l.session === 'MORNING' ? 'buổi sáng' : 'buổi chiều') + ')' : ''),
           reason: l.reason, status: l.status, createdAt: l.createdAt,
-          decidedByName: l.decidedByName, decisionNote: l.decisionNote,
-          act: 'decide-leave', id: l.id
+          decidedByName: l.decidedByName, decisionNote: l.decisionNote
         });
       });
-      el('ccApprovalList').innerHTML = html || emptyBox('Không có việc nào ở trạng thái này.');
+      items.sort(function (x, y) { return num(y.createdAt, 0) - num(x.createdAt, 0); });
+      AP.items = items;
+      AP.status = status;
+      AP.sel = {};
+      AP.loaded = true;
+      fillApprovalFilters();
+      renderApprovals();
+      paintPendingBadges();
     }).catch(function (err) {
       el('ccApprovalList').innerHTML = emptyBox(err.message || 'Không tải được danh sách chờ duyệt.');
       fail(err);
     });
+  }
+
+  /** Dựng lại 2 ô lọc từ chính dữ liệu đang có, kèm số việc của từng cán bộ / loại. */
+  function fillApprovalFilters() {
+    var empSel = el('ccApprovalEmp');
+    var kindSel = el('ccApprovalKind');
+    var keepEmp = empSel.value;
+    var keepKind = kindSel.value;
+    var byEmp = {};
+    var byKind = {};
+    AP.items.forEach(function (it) {
+      if (!byEmp[it.employeeId]) byEmp[it.employeeId] = { name: it.employeeName, code: it.employeeCode, n: 0 };
+      byEmp[it.employeeId].n += 1;
+      byKind[it.kindKey] = (byKind[it.kindKey] || 0) + 1;
+    });
+    var emps = Object.keys(byEmp).sort(function (x, y) {
+      return String(byEmp[x].name).localeCompare(String(byEmp[y].name), 'vi');
+    });
+    empSel.innerHTML = '<option value="">Tất cả cán bộ (' + AP.items.length + ')</option>' +
+      emps.map(function (id) {
+        return '<option value="' + esc(id) + '">' + esc(byEmp[id].name) + ' (' + byEmp[id].n + ')</option>';
+      }).join('');
+    empSel.value = byEmp[keepEmp] ? keepEmp : '';
+    kindSel.innerHTML = '<option value="">Mọi loại việc</option>' +
+      Object.keys(AP_KIND_FILTER).filter(function (k) { return byKind[k]; }).map(function (k) {
+        return '<option value="' + k + '">' + esc(AP_KIND_FILTER[k]) + ' (' + byKind[k] + ')</option>';
+      }).join('');
+    kindSel.value = byKind[keepKind] ? keepKind : '';
+  }
+
+  function filteredApprovals() {
+    var emp = el('ccApprovalEmp').value;
+    var kind = el('ccApprovalKind').value;
+    return AP.items.filter(function (it) {
+      return (!emp || it.employeeId === emp) && (!kind || it.kindKey === kind);
+    });
+  }
+
+  function apSelectedCount() {
+    return Object.keys(AP.sel).filter(function (k) { return AP.sel[k]; }).length;
+  }
+
+  function renderApprovals() {
+    var list = filteredApprovals();
+    var pages = Math.max(1, Math.ceil(list.length / AP_PAGE_SIZE));
+    if (AP.page > pages) AP.page = pages;
+    if (AP.page < 1) AP.page = 1;
+    var from = (AP.page - 1) * AP_PAGE_SIZE;
+    var pageItems = list.slice(from, from + AP_PAGE_SIZE);
+    var pendingCount = AP.items.filter(function (it) { return it.status === 'PENDING'; }).length;
+    el('ccApprovalCount').textContent = AP.status === 'PENDING' ? '(' + pendingCount + ')' : '(' + AP.items.length + ')';
+    el('ccApprovalList').innerHTML = pageItems.length
+      ? '<div class="border border-slate-200 rounded-lg overflow-hidden">' + pageItems.map(approvalRow).join('') + '</div>'
+      : emptyBox('Không có việc nào phù hợp bộ lọc.');
+    el('ccApprovalPager').innerHTML = pagerHtml('approval-page', AP.page, pages, list.length);
+    renderApprovalBulk(list, pageItems);
+  }
+
+  function renderApprovalBulk(list, pageItems) {
+    var pendingOnPage = pageItems.filter(function (it) { return it.status === 'PENDING'; });
+    var pendingAll = list.filter(function (it) { return it.status === 'PENDING'; });
+    if (!pendingAll.length) { el('ccApprovalBulk').innerHTML = ''; return; }
+    var n = apSelectedCount();
+    var pageAll = pendingOnPage.length && pendingOnPage.every(function (it) { return AP.sel[it.key]; });
+    el('ccApprovalBulk').innerHTML =
+      '<div class="flex flex-wrap items-center gap-1.5 mb-2 px-2 py-1.5 bg-slate-50 rounded-lg">' +
+      '<label class="flex items-center gap-1 text-xs text-slate-700 cursor-pointer">' +
+      '<input type="checkbox" data-cc-ap-page="1"' + (pageAll ? ' checked' : '') + '>Chọn trang này</label>' +
+      (pendingAll.length > pendingOnPage.length
+        ? '<button type="button" data-cc-act="approval-select-all" class="text-xs text-medical-700 hover:underline">Chọn hết ' + pendingAll.length + ' mục đang lọc</button>'
+        : '') +
+      (n ? '<button type="button" data-cc-act="approval-select-none" class="text-xs text-slate-500 hover:underline">Bỏ chọn</button>' : '') +
+      '<span class="ml-auto flex gap-1.5">' +
+      '<button type="button" data-cc-act="approval-bulk" data-decision="APPROVE"' + (n ? '' : ' disabled') +
+      ' class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-md text-xs font-bold">' +
+      '<i class="fas fa-check-double mr-1"></i>Duyệt ' + n + '</button>' +
+      '<button type="button" data-cc-act="approval-bulk" data-decision="REJECT"' + (n ? '' : ' disabled') +
+      ' class="px-2.5 py-1 bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-md text-xs font-bold">' +
+      '<i class="fas fa-xmark mr-1"></i>Từ chối ' + n + '</button></span></div>';
+  }
+
+  /** Một dòng gọn: chọn - người, loại, nội dung - nút duyệt/từ chối nhanh. */
+  function approvalRow(it) {
+    var pending = it.status === 'PENDING';
+    var reason = String(it.reason || '').replace(/[.\s]+$/, '');
+    return '<div class="flex items-start gap-2 px-2 py-1.5 border-t border-slate-100 first:border-t-0 hover:bg-slate-50' +
+      (AP.sel[it.key] ? ' bg-medical-50' : '') + '">' +
+      (pending ? '<input type="checkbox" class="mt-1" data-cc-ap-sel="' + esc(it.key) + '"' + (AP.sel[it.key] ? ' checked' : '') + '>' : '') +
+      '<div class="flex-1 min-w-0">' +
+      '<div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">' +
+      '<span class="font-semibold text-xs text-slate-800">' + esc(it.employeeName) + '</span>' +
+      '<span class="text-[10px] text-slate-400">' + esc(it.employeeCode) + '</span>' +
+      '<span class="px-1.5 rounded bg-slate-100 text-[10px] text-slate-600">' + esc(it.kind) + '</span>' +
+      (pending ? '' : statusBadge(it.status)) +
+      '<span class="text-[10px] text-slate-400 ml-auto whitespace-nowrap">' + esc(fmtTimestamp(it.createdAt)) + '</span></div>' +
+      '<p class="text-[11px] text-slate-600 leading-snug">' + esc(it.detail) +
+      (reason ? '<span class="text-slate-400"> · Lý do: ' + esc(reason) + '</span>' : '') + '</p>' +
+      (it.decidedByName ? '<p class="text-[10px] text-slate-500">Người xử lý: ' + esc(it.decidedByName) +
+        (it.decisionNote ? ' - ' + esc(it.decisionNote) : '') + '</p>' : '') +
+      '</div>' +
+      (pending
+        ? '<div class="flex gap-1 shrink-0">' +
+          '<button type="button" title="Duyệt" aria-label="Duyệt" data-cc-act="' + it.act + '" data-id="' + esc(it.id) + '" data-decision="APPROVE" ' +
+          'class="w-7 h-7 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-xs"><i class="fas fa-check"></i></button>' +
+          '<button type="button" title="Từ chối" aria-label="Từ chối" data-cc-act="' + it.act + '" data-id="' + esc(it.id) + '" data-decision="REJECT" ' +
+          'class="w-7 h-7 bg-red-600 hover:bg-red-700 text-white rounded-md text-xs"><i class="fas fa-xmark"></i></button></div>'
+        : '') +
+      '</div>';
+  }
+
+  /** Thanh phân trang 1, 2, 3 ... dùng chung cho Chờ duyệt và Thông báo. */
+  function pagerHtml(act, page, pages, total) {
+    if (pages <= 1) return '';
+    var nums = [];
+    for (var i = 1; i <= pages; i++) {
+      if (i === 1 || i === pages || Math.abs(i - page) <= 1) nums.push(i);
+      else if (nums[nums.length - 1] !== '…') nums.push('…');
+    }
+    var btn = function (label, target, active, disabled) {
+      return '<button type="button" data-cc-act="' + act + '" data-page="' + target + '"' + (disabled ? ' disabled' : '') +
+        ' class="min-w-[28px] h-7 px-2 rounded-md text-xs font-semibold ' +
+        (active ? 'bg-medical-600 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700') +
+        (disabled ? ' opacity-40 cursor-not-allowed' : '') + '">' + label + '</button>';
+    };
+    return '<div class="flex flex-wrap items-center justify-center gap-1 mt-2">' +
+      btn('&laquo;', page - 1, false, page <= 1) +
+      nums.map(function (n) {
+        return n === '…' ? '<span class="px-1 text-xs text-slate-400">…</span>' : btn(String(n), n, n === page, false);
+      }).join('') +
+      btn('&raquo;', page + 1, false, page >= pages) +
+      '<span class="ml-2 text-[11px] text-slate-400">' + total + ' mục</span></div>';
+  }
+
+  /** Gắn số việc chờ duyệt cạnh tên cán bộ trong bảng hôm nay; bấm để lọc ngay. */
+  function paintPendingBadges() {
+    var counts = {};
+    if (AP.loaded) AP.items.forEach(function (it) {
+      if (it.status === 'PENDING') counts[it.employeeId] = (counts[it.employeeId] || 0) + 1;
+    });
+    qsa('[data-cc-pending-emp]').forEach(function (node) {
+      var id = node.getAttribute('data-cc-pending-emp');
+      node.innerHTML = counts[id]
+        ? ' <button type="button" data-cc-act="approval-filter-emp" data-id="' + esc(id) + '" title="Xem việc chờ duyệt của cán bộ này" ' +
+          'class="ml-1 px-1.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-bold">' +
+          counts[id] + ' chờ duyệt</button>'
+        : '';
+    });
+  }
+
+  /** Duyệt / từ chối hàng loạt: gửi lần lượt từng việc, mỗi việc máy chủ vẫn kiểm tra và ghi lịch sử riêng. */
+  function decideBulk(decision) {
+    var chosen = AP.items.filter(function (it) { return AP.sel[it.key] && it.status === 'PENDING'; });
+    if (!chosen.length) { toast('Chưa chọn việc nào.', 'warn'); return; }
+    var isReject = decision === 'REJECT';
+    var label = (isReject ? 'Từ chối ' : 'Duyệt ') + chosen.length + ' việc';
+    var people = {};
+    chosen.forEach(function (it) { people[it.employeeName] = (people[it.employeeName] || 0) + 1; });
+    openModal(label,
+      '<p class="text-sm text-slate-600 mb-2">' +
+      (isReject ? 'Ghi chú dưới đây được gửi kèm cho từng việc bị từ chối.'
+        : 'Mỗi việc được duyệt riêng, cập nhật bảng công ngay và ghi vào lịch sử. Bản gốc luôn được giữ nguyên.') + '</p>' +
+      '<p class="text-xs text-slate-500 mb-3">' + Object.keys(people).map(function (n) {
+        return esc(n) + ' (' + people[n] + ')';
+      }).join(', ') + '</p>' +
+      field('Ghi chú xử lý', textarea('note', '', 2), isReject ? 'Nên ghi lý do từ chối.' : 'Không bắt buộc.') +
+      '<div id="ccBulkProgress" class="text-xs text-slate-600"></div>' +
+      submitRow(label),
+      function () {
+        var note = modalValues().note;
+        var ok = 0;
+        var errors = [];
+        var submitBtn = qsa('[data-cc-act="modal-submit"]', el('ccModalBody'))[0];
+        if (submitBtn) submitBtn.disabled = true;
+        var step = function (i) {
+          if (i >= chosen.length) {
+            closeModal();
+            toast((isReject ? 'Đã từ chối ' : 'Đã duyệt ') + ok + '/' + chosen.length + ' việc.' +
+              (errors.length ? ' Không xử lý được ' + errors.length + ' việc: ' + errors.slice(0, 3).join('; ') : ''),
+              errors.length ? 'warn' : 'success', errors.length ? 9000 : 0);
+            loadApprovals();
+            if (S.view === 'manage') loadOverview();
+            return;
+          }
+          var it = chosen[i];
+          var prog = el('ccBulkProgress');
+          if (prog) prog.textContent = 'Đang xử lý ' + (i + 1) + '/' + chosen.length + '...';
+          api('admin', {
+            body: {
+              action: it.act === 'decide-leave' ? 'decide_leave' : 'decide_request',
+              id: it.id, decision: decision, note: note
+            }
+          }).then(function () { ok += 1; }, function (err) {
+            errors.push(it.employeeName + ': ' + ((err && err.message) || 'lỗi'));
+          }).then(function () { step(i + 1); });
+        };
+        step(0);
+      });
   }
 
   /** Mô tả một điều chỉnh do Quản trị lập, đang chờ người thứ hai duyệt. */
@@ -2216,31 +2452,7 @@
       ? 'nhật ký trực' + (p.checkInTime ? ' nhận ca ' + p.checkInTime : '') + (p.checkOutTime ? ', kết ca ' + p.checkOutTime : '')
       : 'lượt chấm ' + (p.punchType === 'OUT' ? 'ra' : 'vào') + (p.time ? ' ' + p.time : '');
     return op + ' ' + what + ' ngày ' + fmtDateVN(p.workDate || r.targetDate) +
-      (p.requestedByName ? ' - người lập: ' + p.requestedByName : '') +
-      '. Bản gốc được giữ nguyên, chỉ chuyển trạng thái.';
-  }
-
-  function approvalCard(item) {
-    var actions = item.status === 'PENDING'
-      ? '<div class="flex flex-wrap gap-2 mt-2">' +
-        '<button type="button" data-cc-act="' + item.act + '" data-id="' + esc(item.id) + '" data-decision="APPROVE" ' +
-        'class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold">' +
-        '<i class="fas fa-check mr-1"></i>Duyệt</button>' +
-        '<button type="button" data-cc-act="' + item.act + '" data-id="' + esc(item.id) + '" data-decision="REJECT" ' +
-        'class="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold">' +
-        '<i class="fas fa-xmark mr-1"></i>Từ chối</button></div>'
-      : '';
-    return '<div class="border border-slate-200 rounded-xl p-3">' +
-      '<div class="flex flex-wrap items-center gap-2 mb-1">' +
-      '<span class="font-semibold text-sm text-slate-800">' + esc(item.kind) + '</span>' +
-      statusBadge(item.status) +
-      '<span class="text-[11px] text-slate-400 ml-auto">' + esc(fmtTimestamp(item.createdAt)) + '</span></div>' +
-      '<p class="text-xs text-slate-700 font-medium">' + esc(item.who) + '</p>' +
-      '<p class="text-xs text-slate-600">' + esc(item.detail) + '</p>' +
-      '<p class="text-xs text-slate-500 mt-1">Lý do: ' + esc(item.reason) + '</p>' +
-      (item.decidedByName ? '<p class="text-xs text-slate-500">Người xử lý: ' + esc(item.decidedByName) +
-        (item.decisionNote ? ' - ' + esc(item.decisionNote) : '') + '</p>' : '') +
-      actions + '</div>';
+      (p.requestedByName ? ' - người lập: ' + p.requestedByName : '');
   }
 
   function decide(act, id, decision) {
@@ -6464,6 +6676,31 @@
       var id = node.getAttribute('data-id');
       openBulkPunchForm(id ? [id] : null, node.getAttribute('data-period'));
     },
+    'approval-page': function (node) {
+      AP.page = num(node.getAttribute('data-page'), 1);
+      renderApprovals();
+    },
+    'approval-select-all': function () {
+      filteredApprovals().forEach(function (it) { if (it.status === 'PENDING') AP.sel[it.key] = true; });
+      renderApprovals();
+    },
+    'approval-select-none': function () { AP.sel = {}; renderApprovals(); },
+    'approval-bulk': function (node) { decideBulk(node.getAttribute('data-decision')); },
+    'approval-filter-emp': function (node) {
+      var sel = el('ccApprovalEmp');
+      sel.value = node.getAttribute('data-id');
+      if (sel.value !== node.getAttribute('data-id')) sel.value = '';
+      AP.page = 1;
+      renderApprovals();
+      var box = el('ccApprovalList');
+      if (box && box.getBoundingClientRect().top > window.innerHeight) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+    'notify-page': function (node) {
+      NT.page = num(node.getAttribute('data-page'), 1);
+      renderNotifications();
+      var list = el('ccNotifyList');
+      if (list) list.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
     'manage-select-all': function () {
       qsa('input[data-cc-bulk-emp]').forEach(function (cb) { cb.checked = true; });
     },
@@ -6837,7 +7074,26 @@
     // --- Theo dõi bộ phận ---
     el('ccManageReload').addEventListener('click', loadOverview);
     el('ccApprovalReload').addEventListener('click', loadApprovals);
-    el('ccApprovalStatus').addEventListener('change', loadApprovals);
+    el('ccApprovalStatus').addEventListener('change', function () { AP.page = 1; loadApprovals(); });
+    ['ccApprovalEmp', 'ccApprovalKind'].forEach(function (id) {
+      el(id).addEventListener('change', function () { AP.page = 1; renderApprovals(); });
+    });
+    el('ccApprovalList').addEventListener('change', function (event) {
+      var key = event.target && event.target.getAttribute('data-cc-ap-sel');
+      if (!key) return;
+      AP.sel[key] = event.target.checked;
+      renderApprovals();
+    });
+    el('ccApprovalBulk').addEventListener('change', function (event) {
+      if (!event.target || !event.target.hasAttribute('data-cc-ap-page')) return;
+      var on = event.target.checked;
+      var list = filteredApprovals();
+      var from = (AP.page - 1) * AP_PAGE_SIZE;
+      list.slice(from, from + AP_PAGE_SIZE).forEach(function (it) {
+        if (it.status === 'PENDING') AP.sel[it.key] = on;
+      });
+      renderApprovals();
+    });
 
     // --- Báo cáo ---
     el('ccReportRun').addEventListener('click', runReport);
