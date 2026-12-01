@@ -529,10 +529,12 @@
       guardian: val('rpt-edit-guardian'),
       phone: val('rpt-edit-phone'),
       symptoms: val('rpt-edit-symptoms'),
-      clinicalNotes: val('rpt-edit-clinical-notes'),
       diagnosis: val('rpt-edit-diagnosis'),
       treatment: val('rpt-edit-treatment'),
-      drugs: rxParsePrescription(val('rpt-edit-prescription')),
+      // Thứ tự thuốc tiêm -> uống -> dùng ngoài -> khác, số lượng < 10 thêm số 0
+            // (Thông tư 52/2017/TT-BYT). Diễn biến lâm sàng KHÔNG in lên đơn:
+            // chỉ lưu vào lịch sử cuộc gọi để trích xuất kiểm tra.
+            drugs: (window.RxEditor ? window.RxEditor.forPrint(rxParsePrescription(val('rpt-edit-prescription'))) : rxParsePrescription(val('rpt-edit-prescription'))),
       advice: val('rpt-edit-advice'),
       operator: val('rpt-edit-operator'),
       doctorName: txt('rpt-sig-doctor-name'),
@@ -570,7 +572,7 @@
     return `
                 <div class="hdr">
                     <div class="hdr-left">
-                        <div class="org">SỞ Y TẾ TỈNH LÀO CAI</div>
+                        <div class="org">UBND XÃ BÁT XÁT</div>
                         <div class="unit">TRẠM Y TẾ BÁT XÁT</div>
                         <div class="sub">${dots(d.station, 20)}</div>
                     </div>
@@ -614,7 +616,6 @@
                 <p class="khoan">Cộng khoản: <b>${khoan}</b> (${esc(rxNumberToWords(khoan))}) khoản.</p>
 
                 <p class="advice">Lời dặn: ${d.advice ? esc(d.advice) : '.'.repeat(50)}</p>
-                ${d.clinicalNotes ? `<p class="advice">Diễn biến lâm sàng: ${esc(d.clinicalNotes)}</p>` : ''}
 
                 <div class="sig">
                     <div class="sig-col">

@@ -4312,8 +4312,41 @@ function scheduleNotesSync() {
     if (!notesInput || !roomId || !peerId) return;
     signalPost({ action: 'notes', notes: notesInput.value })
       .catch(err => console.warn('Không đồng bộ được ghi chép:', err.message));
+    saveClinicalNotesToCallLog(notesInput.value);
   }, 1200);
 }
+
+/**
+ * Diễn biến lâm sàng chỉ lưu vào lịch sử cuộc gọi (để trích xuất kiểm tra),
+ * không in lên đơn thuốc. Ghi theo mã phòng vào lượt gọi mới nhất; chưa có
+ * lượt gọi nào (CMS chưa tiếp nhận) thì bỏ qua, lần lưu sau sẽ ghi lại.
+ */
+async function saveClinicalNotesToCallLog(text) {
+  const notes = String(text || '').trim();
+  if (!notes || !roomId) return false;
+  try {
+    // Gọi fetch trực tiếp, không qua stationApiFetch: lượt ghi phụ này bị từ chối
+    // (403) thì không được đăng xuất cán bộ giữa ca khám.
+    const token = (typeof window.getStationToken === 'function') ? window.getStationToken() : '';
+    const res = await fetch('/api/call-logs', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { Authorization: 'Bearer ' + token } : {}),
+      body: JSON.stringify({ action: 'clinical', roomId, clinicalNotes: notes })
+    });
+    return res.ok;
+  } catch (err) {
+    console.warn('Không lưu được diễn biến lâm sàng vào lịch sử cuộc gọi:', err.message);
+    return false;
+  }
+}
+
+/** Ô "Diễn biến lâm sàng" trong cửa sổ Đơn thuốc A5: lưu hồ sơ, không in. */
+window.saveReportClinicalNotes = function(text) {
+  if (window.__rptOpenedBy === 'cms' && typeof window.cmsSaveClinicalNotes === 'function') {
+    return window.cmsSaveClinicalNotes(text);
+  }
+  return saveClinicalNotesToCallLog(text);
+};
 
 function initSpeechRecognition() {
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -5085,6 +5118,9 @@ async function finishAndExportReport() {
     console.error('Error exporting report:', err);
   }
 
+  // Diễn biến lâm sàng vào lịch sử cuộc gọi (không in trên đơn thuốc).
+  if (val('clinical-notes')) saveClinicalNotesToCallLog(val('clinical-notes'));
+
   // Phiếu khám vẫn phải in được kể cả khi không lưu được lên máy chủ.
   renderReportModal({
     reportData,
@@ -5119,6 +5155,7 @@ async function finishAndExportReport() {
 
 /** Đổ toàn bộ dữ liệu buổi khám vào cửa sổ Phiếu khám & Đơn thuốc khổ A5. */
 function renderReportModal(ctx) {
+  window.__rptOpenedBy = 'station';
   const setText = (id, value) => {
     const el = document.getElementById(id);
     if (el) el.textContent = value;

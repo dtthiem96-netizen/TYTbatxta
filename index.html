@@ -3770,7 +3770,7 @@
                         </div>
                         <div>
                             <label class="block text-[10px] font-bold text-cyan-400 mb-1" for="station-dx-drugs">Thuốc kê đơn trực tiếp</label>
-                            <textarea id="station-dx-drugs" rows="3" placeholder="1. Paracetamol 500mg x 3 lần/ngày&#10;2. Amoxicillin 500mg x 2 lần/ngày" onchange="window.syncStationPrescriptionData()" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-xs text-white focus:outline-none focus:border-cyan-500"></textarea>
+                            <textarea data-rx-editor id="station-dx-drugs" rows="3" placeholder="1. Paracetamol 500mg x 3 lần/ngày&#10;2. Amoxicillin 500mg x 2 lần/ngày" onchange="window.syncStationPrescriptionData()" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-xs text-white focus:outline-none focus:border-cyan-500"></textarea>
                         </div>
                         <div>
                             <label class="block text-[10px] font-bold text-amber-400 mb-1" for="station-doctor-advice">Lời dặn của Bác sĩ</label>
@@ -4283,8 +4283,8 @@
                     <input type="text" id="rpt-edit-symptoms" class="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1 text-xs font-bold text-gray-900 focus:outline-none focus:border-blue-500" placeholder="Sốt nhẹ, mệt mỏi, ho khan...">
                 </div>
                 <div>
-                    <label class="block font-bold text-xs uppercase text-gray-800 mb-1" for="rpt-edit-clinical-notes">Diễn biến lâm sàng ghi nhận tại điểm trạm:</label>
-                    <textarea id="rpt-edit-clinical-notes" rows="2" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs text-gray-900 focus:outline-none focus:border-blue-500" placeholder="Bệnh nhân tỉnh táo, tim phổi ổn định..."></textarea>
+                    <label class="block font-bold text-xs uppercase text-gray-800 mb-1" for="rpt-edit-clinical-notes">Diễn biến lâm sàng ghi nhận tại điểm trạm <span class="normal-case font-medium text-gray-500">(chỉ lưu vào lịch sử cuộc gọi để trích xuất kiểm tra, không in trên đơn thuốc)</span>:</label>
+                    <textarea id="rpt-edit-clinical-notes" onchange="window.saveReportClinicalNotes && window.saveReportClinicalNotes(this.value)" rows="2" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs text-gray-900 focus:outline-none focus:border-blue-500" placeholder="Bệnh nhân tỉnh táo, tim phổi ổn định..."></textarea>
                 </div>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
@@ -4302,10 +4302,10 @@
                     <label class="block font-bold text-xs uppercase text-emerald-800 mb-1 flex items-center gap-1.5" for="rpt-edit-prescription">
                         <i class="fas fa-pills text-emerald-600"></i> Thuốc điều trị (mỗi thuốc một dòng):
                     </label>
-                    <textarea id="rpt-edit-prescription" rows="4" class="w-full bg-emerald-50/60 border border-emerald-200 rounded-xl p-3 font-mono font-medium text-xs text-emerald-950 focus:outline-none focus:border-emerald-500 leading-relaxed" placeholder="Paracetamol 500mg | 15 viên | Uống 1 viên x 3 lần/ngày, sau ăn&#10;Amoxicillin 500mg | 14 viên | Uống 1 viên x 2 lần/ngày"></textarea>
+                    <textarea data-rx-editor id="rpt-edit-prescription" rows="4" class="w-full bg-emerald-50/60 border border-emerald-200 rounded-xl p-3 font-mono font-medium text-xs text-emerald-950 focus:outline-none focus:border-emerald-500 leading-relaxed" placeholder="Paracetamol 500mg | 15 viên | Uống 1 viên x 3 lần/ngày, sau ăn&#10;Amoxicillin 500mg | 14 viên | Uống 1 viên x 2 lần/ngày"></textarea>
                     <p class="text-[10px] text-gray-500 mt-1 font-medium">
                         <i class="fas fa-circle-info text-blue-500 mr-1"></i>
-                        Gõ theo cú pháp <b>Tên thuốc, hàm lượng | Số lượng | Liều dùng, cách dùng</b> để bản in A5 tách đúng 4 cột theo Mẫu số 01 - Thông tư 52/2017/TT-BYT. Gõ tự do vẫn in được, nhưng cột Số lượng sẽ để trống.
+                        Mỗi khoản ghi tên thuốc theo hoạt chất kèm nồng độ/hàm lượng, số lượng và liều dùng, cách dùng (4 cột theo Mẫu số 01 - Thông tư 52/2017/TT-BYT). Đơn tự xếp thứ tự: thuốc tiêm/truyền, thuốc uống, thuốc dùng ngoài, thuốc khác; số lượng dưới 10 tự viết thêm số 0 phía trước.
                     </p>
                 </div>
 
@@ -4977,7 +4977,7 @@
                                             <label class="block text-[11px] font-bold text-cyan-400 mb-1 flex items-center gap-1.5" for="cms-dx-drugs">
                                                 <i class="fas fa-pills"></i> Thuốc kê đơn (in trên đơn thuốc)
                                             </label>
-                                            <textarea id="cms-dx-drugs" rows="3" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-500" placeholder="1. Amoxicillin 500mg - uống 1 viên x 3 lần/ngày sau ăn x 5 ngày&#10;2. Paracetamol 500mg - uống khi sốt > 38.5°C, cách nhau 6 giờ"></textarea>
+                                            <textarea data-rx-editor id="cms-dx-drugs" rows="3" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-500" placeholder="1. Amoxicillin 500mg - uống 1 viên x 3 lần/ngày sau ăn x 5 ngày&#10;2. Paracetamol 500mg - uống khi sốt > 38.5°C, cách nhau 6 giờ"></textarea>
                                         </div>
                                         <div>
                                             <label class="block text-[11px] font-bold text-emerald-400 mb-1 flex items-center gap-1.5" for="cms-doctor-advice">
@@ -9893,6 +9893,11 @@
                     <span class="font-bold text-blue-900">${teleEscape(vitalText || 'Không có chỉ số sinh hiệu trong lượt khám này.')}</span>
                 </div>
 
+                <div class="bg-amber-50 border border-amber-200 rounded-xl p-3">
+                    <span class="block text-[10px] font-black text-amber-600 uppercase tracking-wider mb-1"><i class="fas fa-notes-medical mr-1"></i>Diễn biến lâm sàng <span class="normal-case font-medium">(lưu hồ sơ, không in trên đơn thuốc)</span></span>
+                    <p class="text-amber-950 font-medium whitespace-pre-line">${teleEscape(log.clinicalNotes || 'Chưa ghi nhận diễn biến lâm sàng trong lượt khám này.')}</p>
+                </div>
+
                 <div>
                     <h4 class="font-black text-gray-900 text-sm uppercase tracking-wide mb-2"><i class="fas fa-prescription-bottle-medical text-cyan-600 mr-1"></i>Lịch sử đơn thuốc</h4>
                     ${rxLines.length ? `<div class="space-y-2">${rxLines.map(item => `
@@ -9950,6 +9955,8 @@
                     <tr><th>Bệnh nhân</th><td>${teleEscape(log.patientName || '—')} — ${teleEscape(log.patientId || 'Chưa có BHYT/CCCD')}</td></tr>
                     <tr><th>Thời lượng cuộc gọi</th><td>${teleEscape(callLogDuration(log))}</td></tr>
                 </table>
+                <h2>Diễn biến lâm sàng</h2>
+                <p>${log.clinicalNotes ? teleEscape(log.clinicalNotes).replace(/\n/g, '<br>') : '<i>Chưa ghi nhận diễn biến lâm sàng.</i>'}</p>
                 <h2>Lịch sử đơn thuốc</h2>
                 ${rxLines.length ? `<table>${rxLines.map(i => `<tr><th>${teleEscape(i.label)}</th><td>${teleEscape(i.value).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>`
                     : '<p><i>Lượt khám này chưa kê đơn thuốc.</i></p>'}
@@ -9965,12 +9972,12 @@
         window.exportCallLogsCsv = function() {
             if (!callLogsData.length) return window.showToast('Chưa có lịch sử cuộc gọi để xuất.');
             const cell = v => '"' + String(v == null ? '' : v).replace(/"/g, '""').replace(/\r?\n/g, ' ') + '"';
-            const head = ['Thời gian', 'Ngày', 'Điểm tiếp nhận', 'Cán bộ nhận cuộc gọi', 'Bệnh nhân', 'Số BHYT/CCCD', 'Thời lượng', 'Chẩn đoán', 'Thuốc kê đơn', 'Lời dặn', 'Số tin nhắn', 'Mã phòng'];
+            const head = ['Thời gian', 'Ngày', 'Điểm tiếp nhận', 'Cán bộ nhận cuộc gọi', 'Bệnh nhân', 'Số BHYT/CCCD', 'Thời lượng', 'Diễn biến lâm sàng', 'Chẩn đoán', 'Thuốc kê đơn', 'Lời dặn', 'Số tin nhắn', 'Mã phòng'];
             const lines = [head.map(cell).join(',')];
             callLogsData.forEach(log => {
                 lines.push([
                     log.callTime, log.callDate, log.stationName || log.stationCode, log.operatorName,
-                    log.patientName, log.patientId, callLogDuration(log), log.diagnosis, log.prescription,
+                    log.patientName, log.patientId, callLogDuration(log), log.clinicalNotes, log.diagnosis, log.prescription,
                     log.doctorAdvice, log.chatCount || 0, log.roomId
                 ].map(cell).join(','));
             });
@@ -10035,10 +10042,22 @@
                 prescription: dx.drugs || '',
                 doctorAdvice: session.advice || '',
                 signerName: signer ? `${signer.title || ''} ${signer.name || ''}`.trim() : '',
+                clinicalNotes: session.clinicalNotes || '',
                 vitals: session.vitals || {},
                 chatTranscript: session.chatLog || []
             };
         }
+
+        /** Ô "Diễn biến lâm sàng" của cửa sổ Đơn thuốc A5 mở từ CMS: chỉ lưu vào
+            lịch sử cuộc gọi đang khám (để trích xuất kiểm tra), không in lên đơn. */
+        window.cmsSaveClinicalNotes = function(text) {
+            const notes = String(text || '').trim();
+            const room = TELE.roomId || cmsFocusedRoomId;
+            if (!notes || !room) return Promise.resolve(null);
+            const session = CMS_CALLS.get(room);
+            if (session) session.clinicalNotes = notes;
+            return callLogSilent({ action: 'clinical', roomId: room, clinicalNotes: notes });
+        };
 
         /** Mở bản ghi nhật ký ngay khi cán bộ tiếp nhận cuộc gọi. */
         window.callLogStartSession = function(session) {
@@ -11984,6 +12003,7 @@
             const patientName = TELE.patientName || 'Nguyễn Văn B';
 
             // Populate Report Modal `#report-modal`
+            window.__rptOpenedBy = 'cms';
             const rptCode = document.getElementById('rpt-code');
             if (rptCode) rptCode.textContent = roomId;
             
@@ -12142,10 +12162,12 @@
                 guardian: val('rpt-edit-guardian'),
                 phone: val('rpt-edit-phone'),
                 symptoms: val('rpt-edit-symptoms'),
-                clinicalNotes: val('rpt-edit-clinical-notes'),
-                diagnosis: val('rpt-edit-diagnosis'),
+                          diagnosis: val('rpt-edit-diagnosis'),
                 treatment: val('rpt-edit-treatment'),
-                drugs: rxParsePrescription(val('rpt-edit-prescription')),
+                // Thứ tự thuốc tiêm -> uống -> dùng ngoài -> khác, số lượng < 10 thêm số 0
+            // (Thông tư 52/2017/TT-BYT). Diễn biến lâm sàng KHÔNG in lên đơn:
+            // chỉ lưu vào lịch sử cuộc gọi để trích xuất kiểm tra.
+            drugs: (window.RxEditor ? window.RxEditor.forPrint(rxParsePrescription(val('rpt-edit-prescription'))) : rxParsePrescription(val('rpt-edit-prescription'))),
                 advice: val('rpt-edit-advice'),
                 operator: val('rpt-edit-operator'),
                 doctorName: txt('rpt-sig-doctor-name'),
@@ -12184,7 +12206,7 @@
             return `
                 <div class="hdr">
                     <div class="hdr-left">
-                        <div class="org">SỞ Y TẾ TỈNH LÀO CAI</div>
+                        <div class="org">UBND XÃ BÁT XÁT</div>
                         <div class="unit">TRẠM Y TẾ BÁT XÁT</div>
                         <div class="sub">${dots(d.station, 20)}</div>
                     </div>
@@ -12228,7 +12250,6 @@
                 <p class="khoan">Cộng khoản: <b>${khoan}</b> (${esc(rxNumberToWords(khoan))}) khoản.</p>
 
                 <p class="advice">Lời dặn: ${d.advice ? esc(d.advice) : '.'.repeat(50)}</p>
-                ${d.clinicalNotes ? `<p class="advice">Diễn biến lâm sàng: ${esc(d.clinicalNotes)}</p>` : ''}
 
                 <div class="sig">
                     <div class="sig-col">
@@ -15158,6 +15179,7 @@ table.lay td { border: none; padding: 0; vertical-align: top; }
             }
         };
     </script>
+    <script src="/assets/rx-editor.js?v=20261201" defer></script>
     <script src="/app.js" defer></script>
 </body>
 </html>
