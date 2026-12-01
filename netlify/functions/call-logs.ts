@@ -6,7 +6,8 @@
  * tin nghiệp vụ: thời gian + ngày gọi, điểm tiếp nhận cuộc gọi, cán bộ nhận
  * cuộc gọi, đơn thuốc đã kê trong lượt khám và toàn bộ nội dung trò chuyện.
  *
- *   GET  /api/call-logs?limit=&roomId=&station=&q=   danh sách lịch sử
+ *   GET  /api/call-logs?limit=&roomId=&station=&q=&patientId=   danh sách lịch sử
+ *        (patientId: lịch sử khám và thuốc đã kê của một người bệnh)
  *   POST /api/call-logs { action: ... }
  *        start    mở bản ghi khi cán bộ bấm tiếp nhận cuộc gọi
  *        update   cập nhật đơn thuốc / hội thoại trong lúc đang khám
@@ -162,6 +163,8 @@ export default async (req: Request) => {
       const roomId = text(url.searchParams.get("roomId"));
       const station = text(url.searchParams.get("station"));
       const q = text(url.searchParams.get("q"));
+      // Tra cứu lịch sử khám của một người bệnh theo số BHYT/CCCD (khớp đúng số).
+      const patientId = clamp(url.searchParams.get("patientId"), 60).replace(/\s+/g, "");
 
       const filters: SQL[] = [];
       /* Cán bộ điểm trạm chỉ đọc nhật ký của trạm mình (hoặc cuộc gọi chính mình
@@ -173,6 +176,7 @@ export default async (req: Request) => {
       }
       if (roomId) filters.push(eq(callLogs.roomId, roomId));
       if (station) filters.push(eq(callLogs.stationCode, station));
+      if (patientId) filters.push(ilike(callLogs.patientId, patientId.replace(/[%_\\]/g, "\\$&")));
       if (q) {
         const like = `%${q}%`;
         filters.push(

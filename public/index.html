@@ -3774,7 +3774,7 @@
                         </div>
                         <div>
                             <label class="block text-[10px] font-bold text-amber-400 mb-1" for="station-doctor-advice">Lời dặn của Bác sĩ</label>
-                            <input type="text" id="station-doctor-advice" placeholder="Uống nhiều nước, nghỉ ngơi, tái khám khi cần..." onchange="window.syncStationPrescriptionData()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500">
+                            <input type="text" data-rx-advice id="station-doctor-advice" placeholder="Uống nhiều nước, nghỉ ngơi, tái khám khi cần..." onchange="window.syncStationPrescriptionData()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500">
                         </div>
 
                         <div class="grid grid-cols-2 gap-2 pt-1">
@@ -3807,6 +3807,7 @@
                         <div>
                             <label class="block text-[10px] font-bold text-sky-300 mb-1" for="patient-history">Tiền sử bệnh &amp; thuốc đang dùng</label>
                             <input type="text" id="patient-history" placeholder="VD: Tăng huyết áp 3 năm, đang uống Amlodipin 5mg" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500">
+                            <div data-patient-history data-idcard-input="station-patient-idcard"></div>
                         </div>
 
                         <div class="grid grid-cols-3 gap-1.5">
@@ -4312,7 +4313,7 @@
                 <!-- Lời dặn của Bác sĩ -->
                 <div>
                     <label class="block font-bold text-xs uppercase text-purple-900 mb-1">Lời dặn của Bác sĩ tư vấn:</label>
-                    <textarea id="rpt-edit-advice" rows="2" class="w-full bg-purple-50/60 border border-purple-200 rounded-xl p-2.5 italic text-xs text-purple-950 focus:outline-none focus:border-purple-500" placeholder="Uống nhiều nước, nghỉ ngơi, tái khám sau 3 ngày hoặc khi sốt cao không hạ."></textarea>
+                    <textarea data-rx-advice id="rpt-edit-advice" rows="2" class="w-full bg-purple-50/60 border border-purple-200 rounded-xl p-2.5 italic text-xs text-purple-950 focus:outline-none focus:border-purple-500" placeholder="Uống nhiều nước, nghỉ ngơi, tái khám sau 3 ngày hoặc khi sốt cao không hạ."></textarea>
                 </div>
 
                 <!-- Khu vực Chữ ký & Chữ ký số liên thông -->
@@ -4945,6 +4946,7 @@
                                         </div>
                                         <label class="block text-[10px] text-slate-400" for="cms-patient-idcard">Số thẻ BHYT hoặc số CCCD (bắt buộc in trên đơn thuốc)</label>
                                         <input type="text" id="cms-patient-idcard" placeholder="VD: HS4010112345678 / 001099012345" onchange="window.teleSyncPatientIdentity(false)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 font-bold text-white text-xs focus:outline-none focus:border-amber-500">
+                                        <div data-patient-history data-idcard-input="cms-patient-idcard"></div>
                                     </div>
                                     <div class="bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-3">
                                         <h4 class="font-bold text-xs uppercase tracking-wider text-purple-400 flex items-center gap-2">
@@ -4983,7 +4985,7 @@
                                             <label class="block text-[11px] font-bold text-emerald-400 mb-1 flex items-center gap-1.5" for="cms-doctor-advice">
                                                 <i class="fas fa-comment-medical"></i> Lời dặn của bác sỹ (in trên đơn thuốc)
                                             </label>
-                                            <textarea id="cms-doctor-advice" rows="3" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-emerald-500" placeholder="VD: Uống thuốc sau ăn, uống nhiều nước, tái khám sau 3 ngày hoặc khi khó thở tăng..."></textarea>
+                                            <textarea data-rx-advice id="cms-doctor-advice" rows="3" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-emerald-500" placeholder="VD: Uống thuốc sau ăn, uống nhiều nước, tái khám sau 3 ngày hoặc khi khó thở tăng..."></textarea>
                                             <p class="text-[10px] text-slate-500 mt-1">Chỉ nội dung ở 4 khung trên được in vào đơn thuốc. Gợi ý của Trợ lý AI chỉ hiển thị trên màn hình.</p>
                                         </div>
                                         <div class="bg-slate-800/70 border border-slate-700 rounded-xl p-3 space-y-2">
@@ -15192,7 +15194,8 @@ table.lay td { border: none; padding: 0; vertical-align: top; }
             }
         };
     </script>
-    <script src="/assets/rx-editor.js?v=20261201b" defer></script>
+    <script src="/assets/rx-editor.js?v=20261201c" defer></script>
+    <script src="/assets/patient-history.js?v=20261201" defer></script>
     <script src="/app.js" defer></script>
 </body>
 </html>

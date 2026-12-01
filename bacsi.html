@@ -303,7 +303,7 @@
                 <!-- Lời dặn của Bác sĩ -->
                 <div>
                     <label class="block font-bold text-xs uppercase text-purple-900 mb-1" for="rpt-edit-advice">Lời dặn của Bác sĩ tư vấn:</label>
-                    <textarea id="rpt-edit-advice" rows="2" class="w-full bg-purple-50/60 border border-purple-200 rounded-xl p-2.5 italic text-xs text-purple-950 focus:outline-none focus:border-purple-500" placeholder="Uống nhiều nước, nghỉ ngơi, tái khám sau 3 ngày hoặc khi sốt cao không hạ."></textarea>
+                    <textarea data-rx-advice id="rpt-edit-advice" rows="2" class="w-full bg-purple-50/60 border border-purple-200 rounded-xl p-2.5 italic text-xs text-purple-950 focus:outline-none focus:border-purple-500" placeholder="Uống nhiều nước, nghỉ ngơi, tái khám sau 3 ngày hoặc khi sốt cao không hạ."></textarea>
                 </div>
 
                 <!-- Khu vực Chữ ký & Chữ ký số liên thông -->
@@ -778,7 +778,7 @@
                     </div>
                     <div>
                         <label class="block text-[10px] font-bold text-amber-400 mb-1" for="station-doctor-advice">Lời dặn cho người bệnh</label>
-                        <input type="text" id="station-doctor-advice" placeholder="Uống nhiều nước, nghỉ ngơi, tái khám khi cần..." onchange="window.syncStationPrescriptionData()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500">
+                        <input type="text" data-rx-advice id="station-doctor-advice" placeholder="Uống nhiều nước, nghỉ ngơi, tái khám khi cần..." onchange="window.syncStationPrescriptionData()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500">
                     </div>
 
                     <div class="grid grid-cols-2 gap-2 pt-1">
@@ -811,6 +811,7 @@
                     <div>
                         <label class="block text-[10px] font-bold text-sky-300 mb-1" for="patient-history">Tiền sử bệnh &amp; thuốc đang dùng</label>
                         <input type="text" id="patient-history" placeholder="VD: Tăng huyết áp 3 năm, đang uống Amlodipin 5mg" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500">
+                            <div data-patient-history data-idcard-input="station-patient-idcard"></div>
                     </div>
 
                     <div class="grid grid-cols-3 gap-1.5">
@@ -881,7 +882,8 @@
 
     <!-- doctor.js phải nạp TRƯỚC app.js: nó đặt window.STATION_MODULE_SCOPE và các
          hàm khung (phiên đăng nhập, cửa sổ, chữ ký số, bản in A5) mà app.js gọi tới. -->
-    <script src="/assets/rx-editor.js?v=20261201b" defer></script>
+    <script src="/assets/rx-editor.js?v=20261201c" defer></script>
+    <script src="/assets/patient-history.js?v=20261201" defer></script>
     <script src="/doctor.js" defer></script>
     <script src="/app.js" defer></script>
 </body>
