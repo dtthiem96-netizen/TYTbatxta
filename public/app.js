@@ -5175,7 +5175,7 @@ function renderReportModal(ctx) {
   // Số thẻ BHYT/CCCD in trên đơn thuốc lấy đúng số người dân đã nhập, chỉ để
   // trống khi thực sự chưa nhận được - không bao giờ in số mẫu sẵn có.
   setVal('rpt-edit-idcard', ctx.patientIdCard || '');
-  // Mẫu số 01 - Thông tư 52/2017/TT-BYT tách riêng tuổi và giới tính, thêm ngày
+  // Phụ lục I - Thông tư 26/2025/TT-BYT tách riêng tuổi và giới tính, thêm ngày
   // sinh, cân nặng, địa chỉ; phần nào chưa có dữ liệu thì để cán bộ điền tay.
   setVal('rpt-edit-age-gender', ctx.patientAge ? `${ctx.patientAge} tuổi` : '');
   const genderEl = document.getElementById('rpt-edit-gender');

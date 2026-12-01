@@ -172,8 +172,8 @@
                 </div>
 
                 <!-- Bảng Thông tin bệnh nhân & Cán bộ (Cho phép sửa trực tiếp)
-                     Các mục dưới đây bám theo Mẫu số 01 - Đơn thuốc, Thông tư
-                     52/2017/TT-BYT: họ tên, ngày sinh (hoặc tuổi), giới tính,
+                     Các mục dưới đây bám theo mẫu Đơn thuốc, Phụ lục I - Thông tư
+                     26/2025/TT-BYT: họ tên, ngày sinh (hoặc tuổi), giới tính,
                      cân nặng, địa chỉ, số thẻ BHYT; trẻ dưới 72 tháng bắt buộc
                      ghi số tháng tuổi và tên bố/mẹ hoặc người giám hộ. -->
                 <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2 text-xs">
@@ -296,7 +296,7 @@
                     <textarea data-rx-editor id="rpt-edit-prescription" rows="4" class="w-full bg-emerald-50/60 border border-emerald-200 rounded-xl p-3 font-mono font-medium text-xs text-emerald-950 focus:outline-none focus:border-emerald-500 leading-relaxed" placeholder="Paracetamol 500mg | 15 viên | Uống 1 viên x 3 lần/ngày, sau ăn&#10;Amoxicillin 500mg | 14 viên | Uống 1 viên x 2 lần/ngày"></textarea>
                     <p class="text-[10px] text-gray-500 mt-1 font-medium">
                         <i class="fas fa-circle-info text-blue-500 mr-1"></i>
-                        Mỗi khoản ghi tên thuốc theo hoạt chất kèm nồng độ/hàm lượng, số lượng và liều dùng, cách dùng (4 cột theo Mẫu số 01 - Thông tư 52/2017/TT-BYT). Đơn tự xếp thứ tự: thuốc tiêm/truyền, thuốc uống, thuốc dùng ngoài, thuốc khác; số lượng dưới 10 tự viết thêm số 0 phía trước.
+                        Mỗi khoản ghi tên thuốc theo hoạt chất kèm nồng độ/hàm lượng, số lượng và liều dùng, cách dùng (Phụ lục I - Thông tư 26/2025/TT-BYT). Đơn tự xếp thứ tự: thuốc tiêm/truyền, thuốc uống, thuốc dùng ngoài, thuốc khác; số lượng dưới 10 tự viết thêm số 0 phía trước.
                     </p>
                 </div>
 
@@ -328,7 +328,7 @@
 
             <!-- Thanh công cụ Export / In / Tải về -->
             <div class="bg-slate-100 px-6 py-4 flex flex-wrap items-center justify-between gap-3 border-t">
-                <p class="text-[11px] text-slate-600 italic"><i class="fas fa-info-circle text-blue-600"></i> Bản in theo Mẫu số 01 - Đơn thuốc (Thông tư 52/2017/TT-BYT), khổ giấy A5 dọc.</p>
+                <p class="text-[11px] text-slate-600 italic"><i class="fas fa-info-circle text-blue-600"></i> Bản in theo mẫu Đơn thuốc tại Phụ lục I - Thông tư 26/2025/TT-BYT, khổ giấy A5 dọc.</p>
                 <div class="flex flex-wrap items-center gap-2">
                     <button onclick="window.closeReportModal()" class="px-3.5 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold rounded-xl transition">Đóng</button>
                     <button onclick="window.downloadReportWord()" class="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold rounded-xl transition shadow flex items-center gap-1.5">
@@ -881,7 +881,7 @@
 
     <!-- doctor.js phải nạp TRƯỚC app.js: nó đặt window.STATION_MODULE_SCOPE và các
          hàm khung (phiên đăng nhập, cửa sổ, chữ ký số, bản in A5) mà app.js gọi tới. -->
-    <script src="/assets/rx-editor.js?v=20261201" defer></script>
+    <script src="/assets/rx-editor.js?v=20261201b" defer></script>
     <script src="/doctor.js" defer></script>
     <script src="/app.js" defer></script>
 </body>

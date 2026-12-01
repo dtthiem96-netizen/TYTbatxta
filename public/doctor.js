@@ -14,7 +14,7 @@
  *      xác minh lại với máy chủ, mở/đóng buồng khám, đăng xuất.
  *   3. Cửa sổ (lớp phủ, phiếu khám A5) và thông báo nhanh.
  *   4. Chữ ký số & người kê đơn, đồng bộ kết luận hội chẩn sang điểm trạm.
- *   5. Bản in Đơn thuốc khổ A5 theo Mẫu số 01 - Thông tư 52/2017/TT-BYT.
+ *   5. Bản in Đơn thuốc khổ A5 theo Phụ lục I - Thông tư 26/2025/TT-BYT.
  *
  * BẮT BUỘC nạp tệp này TRƯỚC app.js: app.js đọc window.STATION_MODULE_SCOPE và
  * window.TELEHEALTH_STATIONS ngay khi nó chạy.
@@ -448,7 +448,7 @@
 
   /* ==========================================================================
      6. BẢN IN ĐƠN THUỐC KHỔ A5
-        Mẫu số 01 - Đơn thuốc, Thông tư 52/2017/TT-BYT.
+        mẫu Đơn thuốc, Phụ lục I - Thông tư 26/2025/TT-BYT.
         Giữ đúng bộ dựng bản in của trang chủ để đơn in ra ở hai module giống hệt.
      ========================================================================== */
 
@@ -532,7 +532,7 @@
       diagnosis: val('rpt-edit-diagnosis'),
       treatment: val('rpt-edit-treatment'),
       // Thứ tự thuốc tiêm -> uống -> dùng ngoài -> khác, số lượng < 10 thêm số 0
-            // (Thông tư 52/2017/TT-BYT). Diễn biến lâm sàng KHÔNG in lên đơn:
+            // (Thông tư 26/2025/TT-BYT). Diễn biến lâm sàng KHÔNG in lên đơn:
             // chỉ lưu vào lịch sử cuộc gọi để trích xuất kiểm tra.
             drugs: (window.RxEditor ? window.RxEditor.forPrint(rxParsePrescription(val('rpt-edit-prescription'))) : rxParsePrescription(val('rpt-edit-prescription'))),
       advice: val('rpt-edit-advice'),
@@ -564,7 +564,7 @@
                         <td>${esc(it.dose)}</td>
                     </tr>`).join('')
       : `<tr><td class="c">1</td><td>&nbsp;</td><td class="c">&nbsp;</td><td>&nbsp;</td></tr>`;
-    // Mẫu số 01 yêu cầu ghi rõ số khoản đã kê để chống sửa chữa, thêm bớt.
+    // Mẫu đơn thuốc yêu cầu ghi rõ số khoản đã kê để chống sửa chữa, thêm bớt.
     const khoan = d.drugs.length;
     const vitalLine = [d.vitals.bp, d.vitals.hr, d.vitals.spo2, d.vitals.temp, d.vitals.weight]
       .filter(Boolean).join(' &nbsp;·&nbsp; ');
@@ -574,6 +574,7 @@
                     <div class="hdr-left">
                         <div class="org">UBND XÃ BÁT XÁT</div>
                         <div class="unit">TRẠM Y TẾ BÁT XÁT</div>
+                        <div class="sub">Địa chỉ: Thôn Bát Xát 4, xã Bát Xát, tỉnh Lào Cai</div>
                         <div class="sub">${dots(d.station, 20)}</div>
                     </div>
                     <div class="hdr-right">
@@ -635,9 +636,9 @@
                 </div>
 
                 <div class="foot">
-                    <p><b>Khám lại xin mang theo đơn này.</b></p>
+                    <p><b>Khám bệnh lại xin mang theo đơn này.</b></p>
                     <p>Số điện thoại liên hệ khi cần: <b>${dots(d.phone, 14)}</b></p>
-                    <p class="tiny">Đơn thuốc theo Mẫu số 01 - Thông tư 52/2017/TT-BYT. Đơn có giá trị mua, lĩnh thuốc trong thời hạn tối đa 05 ngày kể từ ngày kê đơn.</p>
+                    <p class="tiny">Đơn thuốc theo mẫu tại Phụ lục I - Thông tư 26/2025/TT-BYT. Lĩnh thuốc trong thời hạn tối đa 05 ngày, kể từ ngày kê đơn thuốc.</p>
                 </div>
             `;
   }

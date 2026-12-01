@@ -1,5 +1,5 @@
 /**
- * Ô kê đơn thuốc theo Mẫu số 01 - Thông tư 52/2017/TT-BYT.
+ * Ô kê đơn thuốc theo Phụ lục I - Thông tư 26/2025/TT-BYT.
  *
  * Biến các ô <textarea data-rx-editor> (ô "Thuốc kê đơn" ở bảng điều khiển trạm,
  * màn hình Y sĩ/Bác sĩ, tuyến trên và cửa sổ Đơn thuốc A5) thành bảng nhập từng
@@ -12,8 +12,8 @@
  * chạy như cũ. Gán .value bằng mã thì bảng tự vẽ lại.
  *
  * Thứ tự thuốc trên đơn: thuốc tiêm/truyền -> thuốc uống -> thuốc dùng ngoài ->
- * thuốc khác. Số lượng dưới 10 được viết thêm số 0 phía trước (Điều 6 Thông tư
- * 52/2017/TT-BYT), ví dụ "05 viên".
+ * thuốc khác (theo yêu cầu của Trạm). Số lượng dưới 10 được ghi số 0 phía trước
+ * (Điều 6 khoản 7 Thông tư 26/2025/TT-BYT), ví dụ "05 viên".
  */
 (function () {
   'use strict';
@@ -210,7 +210,7 @@
       root.innerHTML = '';
       const head = document.createElement('div');
       head.className = 'rxe-head';
-      head.innerHTML = '<span>Mẫu số 01: TT · Tên thuốc, nồng độ/hàm lượng · Số lượng · Liều dùng, cách dùng</span>';
+      head.innerHTML = '<span>Thuốc điều trị: TT · Tên thuốc, nồng độ/hàm lượng · Số lượng · Liều dùng, cách dùng</span>';
       root.appendChild(head);
 
       if (!rows.length) {
@@ -262,7 +262,7 @@
         };
         name.addEventListener('input', () => { row.name = name.value; autoRoute(); write(); });
         dose.addEventListener('input', () => { row.dose = dose.value; autoRoute(); write(); });
-        // Mẫu số 01 bắt buộc ghi số lượng: tô đỏ ô còn trống để bác sĩ nhập.
+        // Mẫu đơn thuốc bắt buộc ghi số lượng: tô đỏ ô còn trống để bác sĩ nhập.
         const markQty = () => amount.classList.toggle('rxe-missing', !!String(row.name || '').trim() && !String(row.amount || '').trim());
         markQty();
         name.addEventListener('input', markQty);
