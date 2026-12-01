@@ -72,6 +72,7 @@
 
   var DAY_TYPE_LABEL = { WEEKDAY: 'Ngày thường', WEEKEND: 'Cuối tuần', HOLIDAY: 'Ngày lễ' };
   var DAY_TYPE_CLASS = { WEEKDAY: 'cc-day-weekday', WEEKEND: 'cc-day-weekend', HOLIDAY: 'cc-day-holiday' };
+  var LEAVE_GROUP_LABEL = { ANNUAL: 'Nghỉ phép năm', OTHER: 'Nghỉ khác', WORK: 'Không tính là nghỉ (công tác, đi học...)' };
   var STATUS_LABEL = {
     PENDING: 'Đang chờ duyệt', APPROVED: 'Đã duyệt', REJECTED: 'Đã từ chối', CANCELLED: 'Đã thu hồi'
   };
@@ -1770,9 +1771,12 @@
         { label: 'Đã bấm nhận ca', value: fmtNum(t.dutyCheckedIn) + '/' + fmtNum(t.dutyShifts), sub: '', tone: 'text-emerald-700' }
       ];
       if (t.convertedAdminDays) {
+        var convParts = [];
+        if (t.dutyConvertedDays) convParts.push('trực ' + fmtNum(t.dutyConvertedDays));
+        if (t.symbolWorkDays) convParts.push('ký hiệu ' + fmtNum(t.symbolWorkDays));
         cards.push({
-          label: 'Quy đổi từ ca trực', value: fmtNum(t.convertedAdminDays),
-          sub: 'ngày công, theo quy định của Quản trị', tone: 'text-purple-700'
+          label: 'Ngày công quy đổi', value: fmtNum(t.convertedAdminDays),
+          sub: (convParts.length ? convParts.join(' + ') + ' - ' : '') + 'theo quy định của Quản trị', tone: 'text-purple-700'
         });
       }
       el('ccSheetTotals').innerHTML = cards.map(function (c) {
@@ -1786,7 +1790,10 @@
       el('ccSheetDays').innerHTML =
         '<div class="flex flex-wrap gap-3 text-[11px] text-slate-500 mb-2">' +
         '<span>Ký hiệu: <strong>' + esc(sheet.settings.symbols.present) + '</strong> có mặt, <strong>' +
-        esc(sheet.settings.symbols.duty) + '</strong> trực, <strong>' + esc(sheet.settings.symbols.leave) + '</strong> nghỉ phép</span>' +
+        esc(sheet.settings.symbols.duty) + '</strong> trực, <strong>' + esc(sheet.settings.symbols.leave) + '</strong> nghỉ phép' +
+        (sheet.settings.leaveTypes || []).map(function (lt) {
+          return ', <strong>' + esc(lt.symbol) + '</strong> ' + esc(String(lt.name || '').toLowerCase());
+        }).join('') + '</span>' +
         (sheet.locked ? '<span class="text-amber-700 font-semibold">Kỳ đã khoá</span>' : '') +
         '</div>' +
         row.days.map(function (d) {
@@ -2002,7 +2009,7 @@
     var today = S.today ? S.today.today : '';
     var html =
       field('Loại nghỉ', select('leaveType', types.map(function (t) {
-        return { value: t.code, label: t.name + ' (' + t.symbol + ')' };
+        return { value: t.code, label: t.symbol + ' - ' + t.name };
       }), types[0].code)) +
       '<div class="grid grid-cols-2 gap-3">' +
       field('Từ ngày', input('fromDate', today, 'date')) +
@@ -2766,7 +2773,7 @@
       '<span class="text-medical-700 font-medium">Chế độ nghỉ thai sản tự động không đánh dấu vào Thứ 7, Chủ nhật.</span></p>' +
       empField +
       field('Loại nghỉ', select('leaveType', types.map(function (t) {
-        return { value: t.code, label: t.name + (t.excludeWeekends || t.code === 'MATERNITY' ? ' (trừ T7, CN)' : '') };
+        return { value: t.code, label: t.symbol + ' - ' + t.name + (t.excludeWeekends || t.code === 'MATERNITY' ? ' (trừ T7, CN)' : '') };
       }), l ? l.leaveType : (types.length ? types[0].code : ''))) +
       '<div class="grid grid-cols-2 gap-3">' +
       field('Từ ngày', input('fromDate', l ? l.fromDate : today, 'date')) +
@@ -3592,25 +3599,34 @@
           field('Thiếu lượt chấm', input('symMissing', sym.missing)) +
           field('Dấu nối khi vừa làm vừa trực', input('symSeparator', sym.separator), 'Ví dụ X+T.') +
           '</div>' +
+          '<div class="flex flex-wrap gap-2">' +
           '<button type="button" data-cc-act="symbols-save" class="px-4 py-2 bg-medical-600 hover:bg-medical-700 text-white rounded-lg text-sm font-semibold">' +
-          '<i class="fas fa-floppy-disk mr-1"></i>Lưu ký hiệu</button>') +
-        adminCard('Loại nghỉ phép (' + types.length + ')',
+          '<i class="fas fa-floppy-disk mr-1"></i>Lưu ký hiệu</button>' +
+          '<button type="button" data-cc-act="leavetype-new" class="px-4 py-2 bg-white border border-medical-600 text-medical-700 hover:bg-medical-50 rounded-lg text-sm font-semibold">' +
+          '<i class="fas fa-plus mr-1"></i>Thêm ký hiệu mới</button></div>') +
+        adminCard('Ký hiệu bổ sung & loại nghỉ (' + types.length + ')',
           '<button type="button" data-cc-act="leavetype-new" class="px-3 py-2 bg-medical-600 hover:bg-medical-700 text-white rounded-lg text-xs font-semibold">' +
-          '<i class="fas fa-plus mr-1"></i>Thêm loại nghỉ</button>',
+          '<i class="fas fa-plus mr-1"></i>Thêm ký hiệu</button>',
+          '<p class="text-xs text-slate-500 mb-3">Mỗi dòng là một ký hiệu đơn vị tự đặt (nghỉ ốm, thai sản, công tác, đi học, nghỉ bù...). ' +
+          'Ký hiệu dùng được khi cán bộ gửi yêu cầu nghỉ, khi Quản trị ghi nhận nghỉ cho cán bộ, hiện trên bảng công, báo cáo và tệp Excel/PDF xuất ra.</p>' +
           tableWrap([
-            { label: 'Mã' }, { label: 'Tên loại nghỉ' }, { label: 'Ký hiệu', align: 'text-center' },
-            { label: 'Tính lương', align: 'text-center' }, { label: 'Nhóm' }, { label: '', align: 'text-right' }
+            { label: 'Mã' }, { label: 'Tên' }, { label: 'Ký hiệu', align: 'text-center' },
+            { label: 'Quy đổi công', align: 'text-center' }, { label: 'Tính lương', align: 'text-center' },
+            { label: 'Cột báo cáo' }, { label: '', align: 'text-right' }
           ], types.map(function (t, index) {
+            var wv = Number(t.workValue) || 0;
             return '<tr class="border-t border-slate-100">' +
               '<td class="px-2 py-2 text-xs text-slate-500">' + esc(t.code) + '</td>' +
               '<td class="px-2 py-2 font-medium text-slate-800">' + esc(t.name) + '</td>' +
               '<td class="px-2 py-2 text-center font-bold">' + esc(t.symbol) + '</td>' +
+              '<td class="px-2 py-2 text-center text-xs">' + (wv ? badge(fmtNum(wv) + ' công', 'bg-purple-100 text-purple-800') : '—') + '</td>' +
               '<td class="px-2 py-2 text-center text-xs">' + (t.paid ? 'Có' : 'Không') + '</td>' +
-              '<td class="px-2 py-2 text-xs">' + esc(t.group === 'ANNUAL' ? 'Nghỉ phép năm' : 'Nghỉ khác') +
+              '<td class="px-2 py-2 text-xs">' + esc(LEAVE_GROUP_LABEL[t.group] || LEAVE_GROUP_LABEL.OTHER) +
               ((t.excludeWeekends || t.code === 'MATERNITY') ? ' ' + badge('Trừ T7, CN', 'bg-sky-100 text-sky-800') : '') + '</td>' +
               rowActions('leavetype-edit', 'leavetype-delete', String(index)) + '</tr>';
           }).join('')) +
-          '<p class="text-[11px] text-slate-400 mt-3">Nhóm "Nghỉ phép năm" được cộng vào cột Số ngày nghỉ phép của báo cáo; các loại còn lại vào cột Nghỉ khác.</p>') +
+          '<p class="text-[11px] text-slate-400 mt-3">Cột "Nghỉ phép năm" cộng vào Số ngày nghỉ phép; "Nghỉ khác" cộng vào cột Nghỉ khác; "Không tính là nghỉ" (công tác, đi học...) không cộng vào cột nghỉ nào. ' +
+          'Quy đổi công khác 0 thì mỗi ngày mang ký hiệu được cộng vào cột Ngày công quy đổi (không vượt quá 1 công/ngày kể cả khi có chấm công).</p>') +
         adminCard('Thông tin đơn vị in trên báo cáo', '',
           '<div class="grid md:grid-cols-2 gap-3">' +
           field('Tên đơn vị', input('orgName', org.name)) +
@@ -3658,24 +3674,38 @@
 
   function openLeaveTypeForm(index) {
     var types = ((S.settings && S.settings.leaveTypes) || []).slice();
-    var t = index === null || index === '' ? {} : types[Number(index)] || {};
+    var isNew = index === null || index === '' || index === undefined;
+    var t = isNew ? {} : types[Number(index)] || {};
     var html =
-      field('Mã loại nghỉ', input('code', t.code || '', 'text', 'required'), 'Ví dụ: PHEP, OM, KHONG_LUONG.') +
-      field('Tên loại nghỉ', input('name', t.name || '', 'text', 'required')) +
-      field('Ký hiệu trên bảng công', input('symbol', t.symbol || 'P')) +
-      field('Nhóm', select('group', [
-        { value: 'ANNUAL', label: 'Nghỉ phép năm' }, { value: 'OTHER', label: 'Nghỉ khác' }
+      '<div class="grid grid-cols-2 gap-3">' +
+      field('Ký hiệu trên bảng công', input('symbol', t.symbol || '', 'text', 'required maxlength="6"'), 'Ví dụ: Ô, TS, CT, H, NB.') +
+      field('Mã', input('code', t.code || '', 'text', 'maxlength="30" placeholder="Tự tạo nếu để trống"'), 'Chữ không dấu, ví dụ: OM, CONG_TAC.') +
+      '</div>' +
+      field('Tên / ý nghĩa', input('name', t.name || '', 'text', 'required'), 'Hiện trong chú thích bảng công và danh sách chọn khi gửi yêu cầu nghỉ.') +
+      '<div class="grid grid-cols-2 gap-3">' +
+      field('Quy đổi công mỗi ngày', input('workValue', t.workValue == null ? 0 : t.workValue, 'number', 'step="0.25" min="0" max="1"'),
+        '0 = không tính công; 1 = một ngày công (ví dụ đi công tác).') +
+      field('Cột báo cáo', select('group', [
+        { value: 'ANNUAL', label: LEAVE_GROUP_LABEL.ANNUAL }, { value: 'OTHER', label: LEAVE_GROUP_LABEL.OTHER },
+        { value: 'WORK', label: LEAVE_GROUP_LABEL.WORK }
       ], t.group || 'OTHER')) +
+      '</div>' +
       checkbox('paid', 'Có tính lương', t.paid !== false) +
       checkbox('excludeWeekends', 'Không chấm công / không đánh dấu vào Thứ 7, Chủ nhật (chế độ nghỉ thai sản)', !!(t.excludeWeekends || t.code === 'MATERNITY')) +
-      submitRow('Lưu loại nghỉ');
-    openModal(index === null ? 'Thêm loại nghỉ' : 'Sửa loại nghỉ', html, function () {
+      submitRow('Lưu ký hiệu');
+    openModal(isNew ? 'Thêm ký hiệu mới' : 'Sửa ký hiệu', html, function () {
       var v = modalValues();
+      var code = String(v.code || '').trim().toUpperCase();
+      if (!code && v.name) {
+        code = String(v.name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'D')
+          .toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 30);
+      }
       var entry = {
-        code: String(v.code || '').toUpperCase(), name: v.name, symbol: v.symbol,
-        group: v.group, paid: !!v.paid, excludeWeekends: !!v.excludeWeekends
+        code: code, name: String(v.name || '').trim(), symbol: String(v.symbol || '').trim(),
+        group: v.group, paid: !!v.paid, excludeWeekends: !!v.excludeWeekends,
+        workValue: Number(v.workValue) || 0
       };
-      if (index === null) types.push(entry); else types[Number(index)] = entry;
+      if (isNew) types.push(entry); else types[Number(index)] = entry;
       api('admin', { body: { action: 'settings_save', key: 'leave_types', value: types } }).then(function (data) {
         S.settings = data.settings;
         closeModal();
@@ -3689,7 +3719,7 @@
     var types = ((S.settings && S.settings.leaveTypes) || []).slice();
     var removed = types.splice(Number(index), 1)[0];
     if (!removed) return;
-    confirmBox('Xoá loại nghỉ "' + removed.name + '" khỏi danh mục? Các đơn nghỉ đã ghi nhận trước đó vẫn giữ nguyên.', function () {
+    confirmBox('Xoá ký hiệu "' + removed.symbol + ' - ' + removed.name + '" khỏi danh mục? Các đơn nghỉ đã ghi nhận trước đó vẫn giữ nguyên.', function () {
       api('admin', { body: { action: 'settings_save', key: 'leave_types', value: types } }).then(function (data) {
         S.settings = data.settings;
         closeModal();
@@ -4811,18 +4841,32 @@
   }
 
   /** Chú giải ký hiệu, in kèm bảng để người đọc không phải tra cứu. */
-  function symbolLegend(sym) {
-    var items = [
-      [sym.present, 'có mặt (công hành chính)'], [sym.halfPresent, 'nửa ngày'],
-      [sym.duty, 'trực'], [sym.leave, 'nghỉ phép'], [sym.absent, 'nghỉ không lý do'],
-      [sym.missing, 'thiếu lượt chấm'], [sym.holiday, 'ngày lễ'], [sym.weekend, 'cuối tuần']
-    ];
+  function symbolLegend(sym, leaveTypes) {
+    var items = legendItems(sym, leaveTypes);
     return '<div class="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500 mt-3">' +
       items.map(function (it) {
         return '<span><strong class="text-slate-700">' + esc(it[0]) + '</strong> = ' + esc(it[1]) + '</span>';
       }).join('') +
       '<span><strong class="text-slate-700">' + esc(sym.present + sym.separator + sym.duty) +
       '</strong> = vừa làm hành chính vừa trực</span></div>';
+  }
+
+  /** Danh sách [ký hiệu, ý nghĩa]: 8 ký hiệu cố định + mọi ký hiệu bổ sung, bỏ trùng. */
+  function legendItems(sym, leaveTypes) {
+    var items = [
+      [sym.present, 'có mặt (công hành chính)'], [sym.halfPresent, 'nửa ngày'],
+      [sym.duty, 'trực'], [sym.leave, 'nghỉ phép'], [sym.absent, 'nghỉ không lý do'],
+      [sym.missing, 'thiếu lượt chấm'], [sym.holiday, 'ngày lễ'], [sym.weekend, 'cuối tuần']
+    ];
+    var seen = {};
+    items.forEach(function (it) { seen[it[0]] = true; });
+    (leaveTypes || []).forEach(function (t) {
+      if (!t || !t.symbol || seen[t.symbol]) return;
+      seen[t.symbol] = true;
+      var wv = Number(t.workValue) || 0;
+      items.push([t.symbol, String(t.name || '').toLowerCase() + (wv ? ' (' + fmtNum(wv) + ' công)' : '')]);
+    });
+    return items;
   }
 
   function dayHeaderCells(days, cls) {
@@ -4903,9 +4947,9 @@
       '<td></td></tr></tfoot>';
 
     return reportShell(head + '<tbody>' + body + '</tbody>' + foot, 1600) +
-      symbolLegend(sym) +
+      symbolLegend(sym, r.meta.leaveTypes) +
       (g.convertedAdminDays ? '<p class="text-[11px] text-purple-700 mt-2">Trong kỳ có ' + esc(fmtNum(g.convertedAdminDays)) +
-        ' ngày công quy đổi từ ca trực theo quy định của đơn vị. Con số này KHÔNG nằm trong cột Tổng ngày công hành chính.</p>' : '');
+        ' ngày công quy đổi (từ ca trực hoặc ký hiệu như công tác, đi học) theo quy định của đơn vị. Con số này KHÔNG nằm trong cột Tổng ngày công hành chính.</p>' : '');
   }
 
   function dayTooltip(d) {
@@ -4982,7 +5026,7 @@
       '<th rowspan="2" class="px-2 py-1 text-left">Bộ phận</th>' +
       '<th colspan="5" class="px-2 py-1 text-center bg-medical-100 text-medical-800">Công hành chính</th>' +
       '<th colspan="5" class="px-2 py-1 text-center bg-indigo-100 text-indigo-800">Công trực (sổ riêng)</th>' +
-      '<th rowspan="2" class="px-2 py-1 text-center bg-purple-50">Ngày công quy đổi từ trực</th>' +
+      '<th rowspan="2" class="px-2 py-1 text-center bg-purple-50">Ngày công quy đổi (trực, ký hiệu)</th>' +
       '<th rowspan="2" class="px-2 py-1 text-left min-w-[12rem]">Ghi chú</th>' +
       '</tr>' +
       '<tr class="bg-slate-50 text-[10px] uppercase text-slate-500">' +
@@ -5039,7 +5083,7 @@
 
     return reportShell(head + '<tbody>' + body + '</tbody>' + foot, 1400) +
       '<p class="text-[11px] text-slate-400 mt-3">Hai nhóm cột nằm riêng và không cộng vào nhau: một ca trực không tự trở thành một ngày công hành chính. ' +
-      'Cột cuối chỉ khác 0 khi Quản trị đã bật quy định quy đổi cho một ca trực cụ thể. Bấm vào tên cán bộ để xem chi tiết từng ngày.</p>';
+      'Cột cuối chỉ khác 0 khi Quản trị đã bật quy định quy đổi cho một ca trực hoặc một ký hiệu (công tác, đi học...). Bấm vào tên cán bộ để xem chi tiết từng ngày.</p>';
   }
 
   function reportShell(inner, minWidth) {
@@ -5389,7 +5433,7 @@
     var fixed = ['STT', 'Mã CB', 'Họ và tên', 'Chức vụ', 'Bộ phận'];
     var tail = ['Tổng ngày công HC', 'Tổng giờ công HC', 'Nghỉ phép', 'Nghỉ khác',
       'Nghỉ không lý do', 'Tổng số ca trực', 'Tổng giờ trực', 'Trực ngày thường',
-      'Trực T7, CN', 'Trực lễ, Tết', 'Ngày công quy đổi từ trực', 'Ghi chú'];
+      'Trực T7, CN', 'Trực lễ, Tết', 'Ngày công quy đổi (trực, ký hiệu)', 'Ghi chú'];
     var width = fixed.length + days.length + tail.length;
     var header = excelHeaderRows(r, width);
     var rows = header.rows.slice();
@@ -5461,12 +5505,10 @@
 
     var sym = r.meta.symbols;
     rows.push([]);
-    rows.push([{ v: 'Ký hiệu: ' + sym.present + ' = có mặt (công hành chính); ' + sym.halfPresent + ' = nửa ngày; ' +
-      sym.duty + ' = trực; ' + sym.leave + ' = nghỉ phép; ' + sym.absent + ' = nghỉ không lý do; ' +
-      sym.missing + ' = thiếu lượt chấm; ' + sym.holiday + ' = ngày lễ; ' + sym.weekend + ' = cuối tuần; ' +
+    rows.push([{ v: 'Ký hiệu: ' + legendItems(sym, r.meta.leaveTypes).map(function (it) { return it[0] + ' = ' + it[1]; }).join('; ') + '; ' +
       sym.present + sym.separator + sym.duty + ' = vừa làm hành chính vừa trực.', s: XS.NOTE }]);
     rows.push([{ v: 'Công trực được ghi thành sổ riêng và KHÔNG cộng vào ngày công hành chính. ' +
-      'Cột "Ngày công quy đổi từ trực" chỉ khác 0 khi đơn vị có quy định quy đổi cho ca trực đó.', s: XS.NOTE }]);
+      'Cột "Ngày công quy đổi (trực, ký hiệu)" chỉ khác 0 khi đơn vị có quy định quy đổi cho ca trực hoặc cho ký hiệu (công tác, đi học...).', s: XS.NOTE }]);
     excelSignatureRows(r, width).forEach(function (row) { rows.push(row); });
 
     var cols = [5, 8, 24, 16, 16].concat(days.map(function () { return 3.6; }))
@@ -5549,7 +5591,7 @@
       { v: '', s: XS.HEAD }, { v: '', s: XS.HEAD },
       { v: 'CÔNG TRỰC (SỔ RIÊNG)', s: XS.HEAD }, { v: '', s: XS.HEAD }, { v: '', s: XS.HEAD },
       { v: '', s: XS.HEAD }, { v: '', s: XS.HEAD },
-      { v: 'Ngày công quy đổi từ trực', s: XS.HEAD }, { v: 'Ghi chú', s: XS.HEAD }
+      { v: 'Ngày công quy đổi (trực, ký hiệu)', s: XS.HEAD }, { v: 'Ghi chú', s: XS.HEAD }
     ]);
     rows.push([
       { v: '', s: XS.HEAD }, { v: '', s: XS.HEAD }, { v: '', s: XS.HEAD },
@@ -5786,10 +5828,9 @@
       return '<p class="cc-print-note">Biểu này chỉ chứa số liệu công trực, không có số liệu công hành chính.</p>';
     }
     var s = r.meta.symbols;
-    return '<p class="cc-print-note">Ký hiệu: <strong>' + esc(s.present) + '</strong> có mặt; <strong>' +
-      esc(s.halfPresent) + '</strong> nửa ngày; <strong>' + esc(s.duty) + '</strong> trực; <strong>' +
-      esc(s.leave) + '</strong> nghỉ phép; <strong>' + esc(s.absent) + '</strong> nghỉ không lý do; <strong>' +
-      esc(s.missing) + '</strong> thiếu lượt chấm; <strong>' + esc(s.present + s.separator + s.duty) +
+    return '<p class="cc-print-note">Ký hiệu: ' + legendItems(s, r.meta.leaveTypes).map(function (it) {
+      return '<strong>' + esc(it[0]) + '</strong> ' + esc(it[1]);
+    }).join('; ') + '; <strong>' + esc(s.present + s.separator + s.duty) +
       '</strong> vừa làm hành chính vừa trực. Ô vàng là thứ Bảy, Chủ nhật; ô đỏ là ngày nghỉ lễ. ' +
       'Công trực là sổ riêng, không cộng vào ngày công hành chính.</p>';
   }
@@ -6753,7 +6794,7 @@
         '<p class="text-xs text-slate-500 mb-3">Chọn thao tác thêm hoặc xem/xoá dữ liệu chấm công, chấm trực, nghỉ phép cho ngày ' + esc(fmtDateVN(date)) + '.</p>' +
         '<div class="grid gap-2">' +
         '<button type="button" data-cc-act="report-cell-punch" data-id="' + esc(empId) + '" data-date="' + esc(date) + '" data-period="' + esc(period) + '" class="w-full text-left px-4 py-2.5 rounded-xl bg-medical-50 hover:bg-medical-100 text-medical-800 text-sm font-semibold"><i class="fas fa-plus mr-2"></i>Thêm lượt chấm công (Vào / Ra)</button>' +
-        '<button type="button" data-cc-act="report-cell-leave" data-id="' + esc(empId) + '" data-date="' + esc(date) + '" class="w-full text-left px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-sm font-semibold"><i class="fas fa-calendar-plus mr-2"></i>Ghi nhận nghỉ phép cho ngày này</button>' +
+        '<button type="button" data-cc-act="report-cell-leave" data-id="' + esc(empId) + '" data-date="' + esc(date) + '" class="w-full text-left px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-sm font-semibold"><i class="fas fa-calendar-plus mr-2"></i>Đánh ký hiệu / ghi nhận nghỉ cho ngày này (Ô, TS, CT, H...)</button>' +
         '<button type="button" data-cc-act="report-emp-detail" data-id="' + esc(empId) + '" data-period="' + esc(period) + '" class="w-full text-left px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold"><i class="fas fa-list-check mr-2"></i>Xem chi tiết tháng để sửa / xoá dữ liệu</button>' +
         '</div>', null);
     },

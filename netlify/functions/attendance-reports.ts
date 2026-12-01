@@ -191,7 +191,10 @@ function autoNote(row: EmployeeTimesheet): string {
   if (row.totals.missingCount) parts.push(`thiếu lượt chấm ${row.totals.missingCount} ngày`);
   const notChecked = row.totals.dutyShifts - row.totals.dutyCheckedIn;
   if (notChecked > 0) parts.push(`${notChecked} ca trực chưa bấm nhận ca`);
-  if (row.totals.convertedAdminDays) parts.push(`quy đổi ${row.totals.convertedAdminDays} ngày công từ ca trực`);
+  const t = row.totals;
+  const dutyConv = t.dutyConvertedDays ?? t.convertedAdminDays;
+  if (dutyConv) parts.push(`quy đổi ${dutyConv} ngày công từ ca trực`);
+  if (t.symbolWorkDays) parts.push(`quy đổi ${t.symbolWorkDays} ngày công từ ký hiệu (công tác, đi học...)`);
   return parts.join("; ");
 }
 
