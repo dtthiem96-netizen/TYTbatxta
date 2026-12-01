@@ -4195,7 +4195,7 @@
                         </div>
                         <div>
                             <label class="block text-[10px] font-bold text-gray-600 mb-0.5" for="rpt-edit-idcard">6. Số thẻ BHYT / CCCD:</label>
-                            <input type="text" id="rpt-edit-idcard" value="HS4010112345678" class="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1 text-xs font-mono font-bold text-gray-900 focus:outline-none focus:border-blue-500">
+                            <input type="text" id="rpt-edit-idcard" value="" class="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1 text-xs font-mono font-bold text-gray-900 focus:outline-none focus:border-blue-500">
                         </div>
                     </div>
                     <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -4289,11 +4289,11 @@
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
                         <label class="block font-bold text-xs uppercase text-gray-800 mb-1">Chẩn đoán sơ bộ &amp; Mã ICD-10:</label>
-                        <input type="text" id="rpt-edit-diagnosis" value="Viêm họng cấp (J02.9)" class="w-full bg-blue-50/60 border border-blue-200 rounded-lg p-2 font-bold text-xs text-blue-950 focus:outline-none focus:border-blue-500">
+                        <input type="text" id="rpt-edit-diagnosis" value="" class="w-full bg-blue-50/60 border border-blue-200 rounded-lg p-2 font-bold text-xs text-blue-950 focus:outline-none focus:border-blue-500">
                     </div>
                     <div>
                         <label class="block font-bold text-xs uppercase text-gray-800 mb-1">Hướng xử trí:</label>
-                        <input type="text" id="rpt-edit-treatment" value="Điều trị nội khoa ngoại trú tại trạm" class="w-full bg-amber-50/60 border border-amber-200 rounded-lg p-2 font-bold text-xs text-amber-950 focus:outline-none focus:border-amber-500">
+                        <input type="text" id="rpt-edit-treatment" value="" class="w-full bg-amber-50/60 border border-amber-200 rounded-lg p-2 font-bold text-xs text-amber-950 focus:outline-none focus:border-amber-500">
                     </div>
                 </div>
 
@@ -11999,7 +11999,7 @@
             const dx = teleReadDoctorDx();
             const adviceEl = document.getElementById('cms-doctor-advice');
             const advice = (TELE.role === 'doctor' && adviceEl && adviceEl.value.trim()) ? adviceEl.value.trim() : (TELE.doctorAdvice || '');
-            const patientId = teleReadPatientId() || 'HS4010112345678';
+            const patientId = teleReadPatientId() || '';
             const patientName = TELE.patientName || 'Nguyễn Văn B';
 
             // Populate Report Modal `#report-modal`
@@ -12050,23 +12050,24 @@
 
             // Vitals
             const bpEl = document.getElementById('rpt-val-bp');
-            if (bpEl) bpEl.textContent = v.bp ? `${v.bp} mmHg` : '120/80 mmHg';
+            if (bpEl) bpEl.textContent = v.bp ? `${v.bp} mmHg` : '';
             const hrEl = document.getElementById('rpt-val-hr');
-            if (hrEl) hrEl.textContent = v.hr ? `${v.hr} bpm` : '75 bpm';
+            if (hrEl) hrEl.textContent = v.hr ? `${v.hr} bpm` : '';
             const spo2El = document.getElementById('rpt-val-spo2');
-            if (spo2El) spo2El.textContent = v.spo2 ? `${v.spo2}%` : '98%';
+            if (spo2El) spo2El.textContent = v.spo2 ? `${v.spo2}%` : '';
             const tempEl = document.getElementById('rpt-val-temp');
-            if (tempEl) tempEl.textContent = v.temp ? `${v.temp}°C` : '36.8°C';
+            if (tempEl) tempEl.textContent = v.temp ? `${v.temp}°C` : '';
             const weightEl = document.getElementById('rpt-val-weight');
-            if (weightEl) weightEl.textContent = v.weight ? `${v.weight} kg` : '60 kg';
+            if (weightEl) weightEl.textContent = v.weight ? `${v.weight} kg` : '';
 
             // Diagnosis & Prescription
             const diagEl = document.getElementById('rpt-edit-diagnosis');
-            if (diagEl) diagEl.value = dx.diagnosis || 'Viêm họng cấp (J02.9)';
+            // Không điền sẵn chẩn đoán/thuốc mẫu: đơn in ra chỉ được có nội dung bác sĩ đã kê.
+            if (diagEl) diagEl.value = dx.diagnosis || '';
             const treatEl = document.getElementById('rpt-edit-treatment');
-            if (treatEl) treatEl.value = dx.plan || 'Điều trị nội khoa ngoại trú tại trạm';
+            if (treatEl) treatEl.value = dx.plan || '';
             const rxEl = document.getElementById('rpt-edit-prescription');
-            if (rxEl) rxEl.value = dx.drugs || '1. Paracetamol 500mg - uống 1 viên x 3 lần/ngày\n2. Amoxicillin 500mg - uống 1 viên x 2 lần/ngày';
+            if (rxEl) rxEl.value = dx.drugs || '';
             const advEl = document.getElementById('rpt-edit-advice');
             if (advEl) advEl.value = advice || 'Uống nhiều nước, nghỉ ngơi, tái khám sau 3 ngày hoặc khi cần.';
 

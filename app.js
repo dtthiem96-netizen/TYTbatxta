@@ -5072,7 +5072,7 @@ async function finishAndExportReport() {
   const patientAge = val('patient-age') || '';
   const patientGender = val('patient-gender') || 'Nam';
   const symptoms = val('patient-symptoms') || 'Chưa ghi nhận';
-  const clinicalNotes = val('clinical-notes') || 'Bệnh nhân tỉnh táo, tim phổi ổn định.';
+  const clinicalNotes = val('clinical-notes');
 
   // Kết luận do cán bộ trạm / bác sĩ tư vấn gõ trực tiếp được ưu tiên hơn gợi ý của AI.
   const manualDiagnosis = val('station-dx-diagnosis');
@@ -5081,10 +5081,10 @@ async function finishAndExportReport() {
 
   const aiDiagnosis = currentAIAnalysis?.diagnosisList?.length
     ? currentAIAnalysis.diagnosisList.join('; ')
-    : 'Viêm đường hô hấp trên cấp tính (J06.9)';
+    : '';
   const aiPrescription = currentAIAnalysis?.prescriptions?.length
     ? currentAIAnalysis.prescriptions.map((rx, idx) => `${idx + 1}. ${rx.name} - ${rx.dosage}`).join('\n')
-    : '1. Paracetamol 500mg - Uống 1 viên x 3 lần/ngày khi sốt >= 38.5°C';
+    : ''; // không kê sẵn thuốc mẫu: đơn chỉ in thuốc bác sĩ đã kê
 
   const diagnosisText = manualDiagnosis || aiDiagnosis;
   const prescriptionText = manualDrugs || aiPrescription;
