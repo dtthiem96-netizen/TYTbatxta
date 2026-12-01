@@ -1183,7 +1183,7 @@ async function deleteHoliday(actor: ActorContext, body: Record<string, unknown>)
 async function saveSettings(actor: ActorContext, body: Record<string, unknown>) {
   requirePermission(actor, "worktime.manage");
   const key = str(body.key);
-  const value = body.value;
+  let value: unknown = body.value;
   if (value === null || typeof value !== "object") {
     return json({ success: false, error: "Giá trị cấu hình không hợp lệ." }, 400);
   }
@@ -1245,15 +1245,46 @@ async function saveSettings(actor: ActorContext, body: Record<string, unknown>) 
       return json({ success: false, error: "Danh mục loại nghỉ không được để trống." }, 400);
     }
     const codes = new Set<string>();
+    const symbolsSeen = new Map<string, string>();
+    const cleaned: Record<string, unknown>[] = [];
     for (const item of list) {
       const row = item as Record<string, unknown>;
       const code = str(row.code).toUpperCase();
-      if (!code || !str(row.name)) {
-        return json({ success: false, error: "Mỗi loại nghỉ phải có mã và tên." }, 400);
+      const name = str(row.name);
+      if (!code || !name) {
+        return json({ success: false, error: "Mỗi ký hiệu / loại nghỉ phải có mã và tên." }, 400);
       }
-      if (codes.has(code)) return json({ success: false, error: `Mã loại nghỉ "${code}" bị trùng.` }, 409);
+      if (!/^[A-Z0-9_-]{1,30}$/.test(code)) {
+        return json({ success: false, error: `Mã "${code}" chỉ được dùng chữ không dấu, số, gạch dưới (tối đa 30 ký tự).` }, 400);
+      }
+      if (codes.has(code)) return json({ success: false, error: `Mã "${code}" bị trùng.` }, 409);
       codes.add(code);
+      const symbol = str(row.symbol);
+      if (!symbol) return json({ success: false, error: `"${name}" chưa có ký hiệu trên bảng công.` }, 400);
+      if (symbol.length > 6) return json({ success: false, error: `Ký hiệu "${symbol}" dài quá 6 ký tự.` }, 400);
+      const other = symbolsSeen.get(symbol);
+      if (other) {
+        return json({ success: false, error: `Ký hiệu "${symbol}" đã dùng cho "${other}". Mỗi ký hiệu chỉ mang một nghĩa.` }, 409);
+      }
+      symbolsSeen.set(symbol, name);
+      const group = ["ANNUAL", "OTHER", "WORK"].includes(str(row.group).toUpperCase())
+        ? str(row.group).toUpperCase()
+        : "OTHER";
+      const workValue = row.workValue === undefined || row.workValue === null || row.workValue === "" ? 0 : Number(row.workValue);
+      if (!Number.isFinite(workValue) || workValue < 0 || workValue > 1) {
+        return json({ success: false, error: `Quy đổi công của "${name}" phải từ 0 đến 1.` }, 400);
+      }
+      cleaned.push({
+        code,
+        name: name.slice(0, 120),
+        symbol,
+        paid: row.paid !== false,
+        group,
+        excludeWeekends: !!row.excludeWeekends,
+        workValue: Math.round(workValue * 100) / 100,
+      });
     }
+    value = cleaned;
   }
 
   if (key === SETTING_KEYS.ORG) {

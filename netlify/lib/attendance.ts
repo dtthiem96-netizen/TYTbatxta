@@ -340,8 +340,17 @@ export type LeaveType = {
   symbol: string;
   /** Có tính là ngày công hay không (nghỉ phép hưởng lương thì có). */
   paid: boolean;
-  /** Đếm vào cột "nghỉ phép" hay cột "nghỉ khác" của bảng tổng hợp. */
-  group: "ANNUAL" | "OTHER";
+  /**
+   * Đếm vào cột nào của bảng tổng hợp: "nghỉ phép" (ANNUAL), "nghỉ khác" (OTHER),
+   * hoặc không tính là nghỉ (WORK - ví dụ đi công tác, đi học vẫn được tính công).
+   */
+  group: "ANNUAL" | "OTHER" | "WORK";
+  /**
+   * Quy đổi công cho một ngày mang ký hiệu này (0 - 1). Ví dụ công tác = 1 công,
+   * nửa ngày học = 0.5. Phần quy đổi in ở cột "Ngày công quy đổi", không cộng
+   * lẫn vào ngày công hành chính chấm thật. Bỏ trống = 0.
+   */
+  workValue?: number;
   /** Không chấm công / không đánh dấu ký hiệu nghỉ vào Thứ 7, Chủ nhật (áp dụng cho chế độ nghỉ thai sản). */
   excludeWeekends?: boolean;
 };
@@ -351,10 +360,17 @@ export const DEFAULT_LEAVE_TYPES: LeaveType[] = [
   { code: "SICK", name: "Nghỉ ốm (có hồ sơ)", symbol: "Ô", paid: true, group: "OTHER", excludeWeekends: false },
   { code: "MATERNITY", name: "Nghỉ thai sản", symbol: "TS", paid: true, group: "OTHER", excludeWeekends: true },
   { code: "COMP", name: "Nghỉ bù sau ca trực", symbol: "NB", paid: true, group: "OTHER", excludeWeekends: false },
-  { code: "TRAINING", name: "Đi học, đào tạo", symbol: "H", paid: true, group: "OTHER", excludeWeekends: false },
-  { code: "BUSINESS", name: "Đi công tác", symbol: "CT", paid: true, group: "OTHER", excludeWeekends: false },
+  { code: "TRAINING", name: "Đi học, đào tạo", symbol: "H", paid: true, group: "OTHER", excludeWeekends: false, workValue: 0 },
+  { code: "BUSINESS", name: "Đi công tác", symbol: "CT", paid: true, group: "OTHER", excludeWeekends: false, workValue: 0 },
   { code: "UNPAID", name: "Nghỉ không hưởng lương", symbol: "KL", paid: false, group: "OTHER", excludeWeekends: false },
 ];
+
+/** Số công quy đổi cho một ngày trọn mang ký hiệu này, luôn nằm trong [0, 1]. */
+export function leaveWorkValue(type: LeaveType | undefined | null): number {
+  const v = Number(type?.workValue);
+  if (!Number.isFinite(v) || v <= 0) return 0;
+  return Math.min(1, v);
+}
 
 /** Kiểm tra một loại nghỉ có quy tắc không đánh dấu vào Thứ 7, Chủ nhật hay không (mặc định bật cho MATERNITY). */
 export function isWeekendExcludedLeave(leaveTypeCode: string, leaveTypes?: LeaveType[]): boolean {
@@ -941,8 +957,15 @@ export type EmployeeTimesheet = {
     /** Ngày công hành chính - KHÔNG bao gồm quy đổi từ ca trực. */
     adminDays: number;
     adminHours: number;
-    /** Phần ngày công quy đổi từ ca trực, chỉ khác 0 khi Quản trị bật trên ca. */
+    /**
+     * Tổng ngày công quy đổi = quy đổi từ ca trực + quy đổi từ ký hiệu (công tác,
+     * đi học...). Chỉ khác 0 khi Quản trị bật quy đổi trên ca hoặc trên ký hiệu.
+     */
     convertedAdminDays: number;
+    /** Phần quy đổi từ ca trực. */
+    dutyConvertedDays: number;
+    /** Phần quy đổi từ ký hiệu bổ sung / loại nghỉ có "Quy đổi công". */
+    symbolWorkDays: number;
     lateCount: number;
     earlyLeaveCount: number;
     missingCount: number;
@@ -1036,6 +1059,8 @@ export function buildTimesheet(input: {
       adminDays: 0,
       adminHours: 0,
       convertedAdminDays: 0,
+      dutyConvertedDays: 0,
+      symbolWorkDays: 0,
       lateCount: 0,
       earlyLeaveCount: 0,
       missingCount: 0,
@@ -1140,11 +1165,15 @@ export function buildTimesheet(input: {
           ? rawLeave
           : undefined;
       let leaveDays = 0;
+      let symbolWork = 0;
       if (leave) {
         leaveDays = String(leave.session || "FULL").toUpperCase() === "FULL" ? 1 : workHours.halfDayValue;
         const type = leaveTypeByCode.get(leave.leaveType);
         if (type?.group === "ANNUAL") totals.annualLeaveDays += leaveDays;
-        else totals.otherLeaveDays += leaveDays;
+        else if (type?.group !== "WORK") totals.otherLeaveDays += leaveDays;
+        // Quy đổi công của ký hiệu, không vượt quá phần ngày còn lại sau công chấm thật.
+        const room = Math.max(0, workHours.halfDayValue * 2 - adminDays);
+        symbolWork = Math.min(room, leaveDays * leaveWorkValue(type));
       }
 
       // --- Ký hiệu ô -------------------------------------------------------
@@ -1170,7 +1199,9 @@ export function buildTimesheet(input: {
       // --- Dồn vào tổng ----------------------------------------------------
       totals.adminDays += adminDays;
       totals.adminHours += adminHours;
-      totals.convertedAdminDays += convertedDays;
+      totals.convertedAdminDays += convertedDays + symbolWork;
+      totals.dutyConvertedDays += convertedDays;
+      totals.symbolWorkDays += symbolWork;
       totals.dutyShifts += dayDuties.length;
       totals.dutyHours += dutyHours;
       if (dutyCheckedIn) totals.dutyCheckedIn += 1;
@@ -1209,6 +1240,8 @@ export function buildTimesheet(input: {
     totals.adminHours = Math.round(totals.adminHours * 100) / 100;
     totals.dutyHours = Math.round(totals.dutyHours * 100) / 100;
     totals.convertedAdminDays = Math.round(totals.convertedAdminDays * 100) / 100;
+    totals.dutyConvertedDays = Math.round(totals.dutyConvertedDays * 100) / 100;
+    totals.symbolWorkDays = Math.round(totals.symbolWorkDays * 100) / 100;
 
     return {
       employee: {
