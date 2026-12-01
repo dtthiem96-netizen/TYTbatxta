@@ -343,6 +343,9 @@ export const callLogs = pgTable(
     prescription: text("prescription"),
     doctorAdvice: text("doctor_advice"),
     signerName: text("signer_name"),
+    // Diễn biến lâm sàng do cán bộ điểm trạm ghi: chỉ lưu vào lịch sử cuộc gọi
+    // để trích xuất kiểm tra, KHÔNG in lên đơn thuốc.
+    clinicalNotes: text("clinical_notes"),
     vitalsJson: text("vitals_json"),
     // Toàn bộ nội dung trò chuyện, JSON: [{ sender, text, at }]
     chatTranscript: text("chat_transcript"),

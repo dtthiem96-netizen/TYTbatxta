@@ -6,11 +6,13 @@
  * tin nghiệp vụ: thời gian + ngày gọi, điểm tiếp nhận cuộc gọi, cán bộ nhận
  * cuộc gọi, đơn thuốc đã kê trong lượt khám và toàn bộ nội dung trò chuyện.
  *
- *   GET  /api/call-logs?limit=&roomId=&station=&q=   danh sách lịch sử
+ *   GET  /api/call-logs?limit=&roomId=&station=&q=&patientId=   danh sách lịch sử
+ *        (patientId: lịch sử khám và thuốc đã kê của một người bệnh)
  *   POST /api/call-logs { action: ... }
  *        start    mở bản ghi khi cán bộ bấm tiếp nhận cuộc gọi
  *        update   cập nhật đơn thuốc / hội thoại trong lúc đang khám
  *        finish   chốt bản ghi khi kết thúc cuộc gọi
+ *        clinical ghi diễn biến lâm sàng vào lượt gọi mới nhất của một phòng
  *        delete   xoá một bản ghi (chỉ Quản trị viên)
  *
  * Bản ghi chứa bệnh sử và lời thoại của bệnh nhân, nên KHÔNG có tuyến công
@@ -20,7 +22,7 @@
  */
 import { db } from "../../db/index.js";
 import { callLogs } from "../../db/schema.js";
-import { and, desc, eq, ilike, or, type SQL } from "drizzle-orm";
+import { and, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 import { authErrorResponse, requireScope, type AuthContext } from "../lib/auth.js";
 import { boundStationOf, servesAllStations } from "../lib/guard.js";
 
@@ -45,6 +47,18 @@ const num = (value: unknown): number | null => {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : null;
 };
+
+/**
+ * Cột clinical_notes (diễn biến lâm sàng) thêm ngày 01/12/2026 bằng bản di trú
+ * 20261201085447_add_call_log_clinical_notes. Trên Cloudflare bản di trú không
+ * tự chạy, nên lần đầu cần tới mã tự thêm cột (an toàn khi cột đã có).
+ */
+let clinicalNotesColumnReady = false;
+async function ensureClinicalNotesColumn(): Promise<void> {
+  if (clinicalNotesColumnReady) return;
+  await db.execute(sql`ALTER TABLE "call_logs" ADD COLUMN IF NOT EXISTS "clinical_notes" text`);
+  clinicalNotesColumnReady = true;
+}
 
 /**
  * Cán bộ trực (quyền video) được ghi và đọc lịch sử cuộc gọi; Quản trị viên
@@ -118,6 +132,7 @@ function buildRecord(body: any, auth: AuthContext) {
     prescription: clamp(body.prescription, 8000) || null,
     doctorAdvice: clamp(body.doctorAdvice, 4000) || null,
     signerName: clamp(body.signerName, 200) || null,
+    clinicalNotes: clamp(body.clinicalNotes, 8000) || null,
     vitalsJson: body.vitals ? JSON.stringify(body.vitals).slice(0, 4000) : null
   };
 
@@ -140,6 +155,7 @@ export default async (req: Request) => {
 
   try {
     const auth = await requireCallAccess(req);
+    await ensureClinicalNotesColumn();
 
     if (req.method === "GET") {
       const url = new URL(req.url);
@@ -147,6 +163,8 @@ export default async (req: Request) => {
       const roomId = text(url.searchParams.get("roomId"));
       const station = text(url.searchParams.get("station"));
       const q = text(url.searchParams.get("q"));
+      // Tra cứu lịch sử khám của một người bệnh theo số BHYT/CCCD (khớp đúng số).
+      const patientId = clamp(url.searchParams.get("patientId"), 60).replace(/\s+/g, "");
 
       const filters: SQL[] = [];
       /* Cán bộ điểm trạm chỉ đọc nhật ký của trạm mình (hoặc cuộc gọi chính mình
@@ -158,6 +176,7 @@ export default async (req: Request) => {
       }
       if (roomId) filters.push(eq(callLogs.roomId, roomId));
       if (station) filters.push(eq(callLogs.stationCode, station));
+      if (patientId) filters.push(ilike(callLogs.patientId, patientId.replace(/[%_\\]/g, "\\$&")));
       if (q) {
         const like = `%${q}%`;
         filters.push(
@@ -195,6 +214,32 @@ export default async (req: Request) => {
         if (!id) return json({ success: false, error: "Thiếu mã bản ghi cần xoá." }, 400);
         await db.delete(callLogs).where(eq(callLogs.id, id));
         return json({ success: true });
+      }
+
+      /* Diễn biến lâm sàng do cán bộ điểm trạm ghi ở bảng điều khiển trạm: máy
+         trạm không giữ mã bản ghi nhật ký nên ghi theo mã phòng, vào lượt gọi
+         mới nhất của phòng đó. Chỉ lưu hồ sơ, không in lên đơn thuốc. */
+      if (action === "clinical") {
+        const roomId = clamp((body as any).roomId, 200);
+        const notes = clamp((body as any).clinicalNotes, 8000);
+        if (!roomId) return json({ success: false, error: "Thiếu mã phòng khám." }, 400);
+        const latest = await db
+          .select()
+          .from(callLogs)
+          .where(eq(callLogs.roomId, roomId))
+          .orderBy(desc(callLogs.ts))
+          .limit(1);
+        if (!latest.length) return json({ success: false, code: "NOT_FOUND", error: "Chưa có lượt cuộc gọi của phòng này." }, 404);
+        const row = latest[0];
+        if (!servesAllStations(auth)) {
+          const own = row.operatorUsername === auth.user.username
+            || (row.stationCode && String(row.stationCode).toUpperCase() === boundStationOf(auth));
+          if (!own) {
+            return json({ success: false, code: "STATION_MISMATCH", error: "Nhật ký cuộc gọi này không thuộc điểm trạm của tài khoản." }, 403);
+          }
+        }
+        await db.update(callLogs).set({ clinicalNotes: notes || null }).where(eq(callLogs.id, row.id));
+        return json({ success: true, id: row.id });
       }
 
       if (!id) return json({ success: false, error: "Thiếu mã bản ghi lịch sử cuộc gọi." }, 400);
