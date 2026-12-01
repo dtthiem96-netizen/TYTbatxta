@@ -12013,11 +12013,22 @@
             const rptIdCard = document.getElementById('rpt-edit-idcard');
             if (rptIdCard) rptIdCard.value = patientId;
 
+            /* Ô ký "Cán bộ điểm trạm" là cán bộ đã tiếp nhận cuộc gọi, KHÔNG phải
+               người đang cầm máy in: người dân tự in đơn thì TELE.name là tên
+               người dân. Khi đó lấy tên cán bộ trong phòng khám (điểm trạm trước,
+               rồi tới người đầu tiên vào tiếp nhận). */
+            const stationOfficerName = (() => {
+                if (TELE.role === 'doctor') return (currentCmsUser && currentCmsUser.name) || TELE.name || '';
+                const links = (TELE.mesh && typeof TELE.mesh.list === 'function') ? TELE.mesh.list().filter(l => !l.hidden) : [];
+                const pick = links.find(l => l.role === 'station') || links[0];
+                return (pick && pick.name && pick.name !== 'Thành viên') ? pick.name : (TELE.remotePeerName || '');
+            })();
+
             const rptOperator = document.getElementById('rpt-edit-operator');
-            if (rptOperator) rptOperator.value = TELE.name || 'Y sĩ Nguyễn Văn A';
+            if (rptOperator) rptOperator.value = stationOfficerName;
 
             const rptOpSig = document.getElementById('rpt-sig-operator-name');
-            if (rptOpSig) rptOpSig.textContent = TELE.name || 'Y sĩ Nguyễn Văn A';
+            if (rptOpSig) rptOpSig.textContent = stationOfficerName;
 
             // Các mục hành chính bắt buộc của Phụ lục I - Thông tư 26/2025/TT-BYT.
             // Lấy sẵn từ hồ sơ lượt khám nếu có; phần còn thiếu để cán bộ điền tay
