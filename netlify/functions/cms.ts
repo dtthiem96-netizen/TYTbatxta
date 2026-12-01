@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { getStore } from "@netlify/blobs";
 import { isAdminRole, publicUser, scopesFor, type AuthContext } from "../lib/auth.js";
 import { stationFromRoomId, stationMapCached } from "../lib/stations.js";
+import { readViews } from "../lib/content-views.js";
 import {
   boundStationOf,
   canEditContent,
@@ -264,7 +265,8 @@ export default async (req: Request) => {
         videosList,
         appointmentsList,
         configsList,
-        signersList
+        signersList,
+        viewsMap
       ] = await Promise.all([
         db.select().from(news),
         db.select().from(vaccines),
@@ -275,7 +277,8 @@ export default async (req: Request) => {
         db.select().from(videos),
         staff ? db.select().from(appointments) : Promise.resolve([] as (typeof appointments.$inferSelect)[]),
         db.select().from(siteConfigs),
-        db.select().from(prescriptionSigners)
+        db.select().from(prescriptionSigners),
+        readViews()
       ]);
 
       /* Bảng nào còn trống thì nạp dữ liệu mẫu rồi đọc lại - cũng chạy song song và
@@ -355,6 +358,8 @@ export default async (req: Request) => {
         users: canListAccounts(ctx) ? usersList.map(publicUser) : [],
         contacts: contactsList,
         videos: videosList,
+        /* Lượt xem thật (số lần người dân mở cửa sổ đọc bài), xem /api/views. */
+        views: viewsMap,
         appointments: appointmentsList,
         siteConfigs: configsList,
         /* Người ký đơn thuốc (họ tên, chức danh, số chứng chỉ hành nghề, chữ ký số)

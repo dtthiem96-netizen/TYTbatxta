@@ -25,7 +25,13 @@
   # Bỏ qua bản dựng Netlify (đỡ tốn credit) khi lần gộp chỉ đổi phần chạy trên
   # Cloudflare. Lệnh trả 0 = bỏ qua. Không có commit đã dựng trước đó, dựng lại
   # đúng commit cũ (Trigger deploy) hay git báo lỗi đều trả khác 0: vẫn dựng.
-  ignore = "[ -n \"$CACHED_COMMIT_REF\" ] && [ \"$CACHED_COMMIT_REF\" != \"$COMMIT_REF\" ] && git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ':(exclude)cloudflare' ':(exclude)wrangler.jsonc' ':(exclude)tools/build-cloudflare.mjs'"
+  #
+  # Bỏ qua luôn mọi bản xem thử (deploy preview) của PR: trang đã chạy trên
+  # Cloudflare (Workers Builds dựng bản xem thử riêng cho từng nhánh), Netlify
+  # chỉ còn là dự phòng. Từ 30/11/2026 Netlify từ chối tạo nhánh cơ sở dữ liệu
+  # cho bản xem thử ("Forbidden" ở createSiteDatabaseBranch), làm PR nào cũng
+  # báo đỏ dù mã không lỗi.
+  ignore = "[ \"$CONTEXT\" = \"deploy-preview\" ] || ( [ -n \"$CACHED_COMMIT_REF\" ] && [ \"$CACHED_COMMIT_REF\" != \"$COMMIT_REF\" ] && git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ':(exclude)cloudflare' ':(exclude)wrangler.jsonc' ':(exclude)tools/build-cloudflare.mjs' )"
 
 [build.environment]
   NODE_VERSION = "24"
