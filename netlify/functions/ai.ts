@@ -1,6 +1,6 @@
 import {
   describeGoogleAiError,
-  getGoogleAiClient,
+  generateAiText,
   normalizeModel,
   resolveGoogleAiConnection
 } from "../lib/google-ai.js";
@@ -90,7 +90,6 @@ export default async (req: Request) => {
       ? clientSystem || DEFAULT_SYSTEM_INSTRUCTION
       : PUBLIC_SAFETY_PREAMBLE + (clientSystem || DEFAULT_SYSTEM_INSTRUCTION);
 
-    const ai = getGoogleAiClient(connection);
     const selectedModel = normalizeModel(model ?? connection.model);
 
     const contents: any[] = [];
@@ -107,21 +106,21 @@ export default async (req: Request) => {
     }
     contents.push(prompt);
 
-    const response = await ai.models.generateContent({
+    // Gemini lỗi (VD hết tiền trả trước) thì tự chuyển sang Workers AI trên Cloudflare.
+    const result = await generateAiText({
+      connection,
       model: selectedModel,
-      contents: contents,
-      config: {
-        systemInstruction: finalSystem,
-        responseMimeType: isJson ? "application/json" : "text/plain"
-      }
+      system: finalSystem,
+      contents,
+      json: Boolean(isJson)
     });
 
     // Giữ nguyên trường "text" vì giao diện đang đọc đúng trường này; hai trường
     // còn lại chỉ để gỡ lỗi và không chứa thông tin nhạy cảm.
     return json({
-      text: response.text || "",
-      model: selectedModel,
-      source: connection.source
+      text: result.text,
+      model: result.model,
+      source: result.source
     });
   } catch (err: unknown) {
     const { status, message } = describeGoogleAiError(err, connection);

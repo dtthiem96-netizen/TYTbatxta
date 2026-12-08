@@ -13,6 +13,8 @@
  *        update   cập nhật đơn thuốc / hội thoại trong lúc đang khám
  *        finish   chốt bản ghi khi kết thúc cuộc gọi
  *        clinical ghi diễn biến lâm sàng vào lượt gọi mới nhất của một phòng
+ *        rx       ghi chẩn đoán, thuốc đã kê, lời dặn (lúc in đơn) vào lượt gọi
+ *                 mới nhất của một phòng
  *        delete   xoá một bản ghi (chỉ Quản trị viên)
  *
  * Bản ghi chứa bệnh sử và lời thoại của bệnh nhân, nên KHÔNG có tuyến công
@@ -23,7 +25,7 @@
 import { db } from "../../db/index.js";
 import { callLogs } from "../../db/schema.js";
 import { and, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
-import { authErrorResponse, requireScope, type AuthContext } from "../lib/auth.js";
+import { authErrorResponse, requireAnyScope, requireScope, type AuthContext } from "../lib/auth.js";
 import { boundStationOf, servesAllStations } from "../lib/guard.js";
 
 const headers = {
@@ -65,11 +67,8 @@ async function ensureClinicalNotesColumn(): Promise<void> {
  * cũng vào được kể cả khi tài khoản không bật quyền nhận cuộc gọi.
  */
 async function requireCallAccess(req: Request): Promise<AuthContext> {
-  try {
-    return await requireScope(req, "video");
-  } catch (err) {
-    return await requireScope(req, "admin");
-  }
+  // Cán bộ điểm trạm (phiếu "station") ghi nhật ký cho cuộc gọi trạm mình nhận.
+  return await requireAnyScope(req, ["video", "station", "admin"]);
 }
 
 /**
@@ -219,9 +218,8 @@ export default async (req: Request) => {
       /* Diễn biến lâm sàng do cán bộ điểm trạm ghi ở bảng điều khiển trạm: máy
          trạm không giữ mã bản ghi nhật ký nên ghi theo mã phòng, vào lượt gọi
          mới nhất của phòng đó. Chỉ lưu hồ sơ, không in lên đơn thuốc. */
-      if (action === "clinical") {
+      if (action === "clinical" || action === "rx") {
         const roomId = clamp((body as any).roomId, 200);
-        const notes = clamp((body as any).clinicalNotes, 8000);
         if (!roomId) return json({ success: false, error: "Thiếu mã phòng khám." }, 400);
         const latest = await db
           .select()
@@ -238,7 +236,25 @@ export default async (req: Request) => {
             return json({ success: false, code: "STATION_MISMATCH", error: "Nhật ký cuộc gọi này không thuộc điểm trạm của tài khoản." }, 403);
           }
         }
-        await db.update(callLogs).set({ clinicalNotes: notes || null }).where(eq(callLogs.id, row.id));
+        if (action === "clinical") {
+          const notes = clamp((body as any).clinicalNotes, 8000);
+          await db.update(callLogs).set({ clinicalNotes: notes || null }).where(eq(callLogs.id, row.id));
+          return json({ success: true, id: row.id });
+        }
+        /* Đơn chỉnh lần cuối trong cửa sổ in A5 là đơn người bệnh cầm về: ghi
+           đè các trường có nội dung, trường bỏ trống giữ giá trị đã lưu. */
+        const b = body as any;
+        const patch: Record<string, unknown> = {};
+        const put = (key: string, value: string) => { if (value) patch[key] = value; };
+        put("diagnosis", clamp(b.diagnosis, 4000));
+        put("treatmentPlan", clamp(b.treatmentPlan, 4000));
+        put("prescription", clamp(b.prescription, 8000));
+        put("doctorAdvice", clamp(b.doctorAdvice, 4000));
+        put("signerName", clamp(b.signerName, 200));
+        put("patientId", clamp(b.patientId, 60));
+        put("patientName", clamp(b.patientName, 200));
+        if (!Object.keys(patch).length) return json({ success: true, id: row.id, unchanged: true });
+        await db.update(callLogs).set(patch as any).where(eq(callLogs.id, row.id));
         return json({ success: true, id: row.id });
       }
 

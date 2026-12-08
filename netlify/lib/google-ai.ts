@@ -332,6 +332,14 @@ export function describeGoogleAiError(err: unknown, conn: GoogleAiConnection): {
         "aiplatform.googleapis.com cho dự án và cấp vai trò Vertex AI User."
     };
   }
+  if (text.includes("402") || text.includes("prepayment") || text.includes("credits are depleted")) {
+    return {
+      status: 503,
+      message:
+        "Tài khoản Google AI Studio của trạm đã hết tiền trả trước. Nạp thêm tại ai.studio/projects " +
+        "hoặc để hệ thống dùng trợ lý dự phòng của Cloudflare."
+    };
+  }
   if (text.includes("429") || text.includes("rate limit") || text.includes("quota")) {
     return { status: 429, message: "Dịch vụ AI đang quá tải hoặc hết hạn mức. Vui lòng thử lại sau ít phút." };
   }
@@ -340,4 +348,111 @@ export function describeGoogleAiError(err: unknown, conn: GoogleAiConnection): {
   }
 
   return { status: 502, message: "Dịch vụ AI trả về lỗi. Vui lòng thử lại." };
+}
+
+/* -------------------------------------------------------------------------
+   TRỢ LÝ DỰ PHÒNG: CLOUDFLARE WORKERS AI
+
+   Ngày 03/12/2026 khoá Google AI Studio của trạm hết tiền trả trước (lỗi 402),
+   mọi mục AI đều báo lỗi hoặc chỉ còn câu chữ mẫu của bộ luật. Trên Cloudflare,
+   Worker gắn sẵn mô hình Llama 3.3 qua binding "AI" (cloudflare/worker.ts đặt
+   vào globalThis.__TYT_WORKERS_AI). Google lỗi hoặc chưa cấu hình thì chuyển
+   sang mô hình này; trên Netlify không có binding nên giữ nguyên hành vi cũ.
+   ------------------------------------------------------------------------- */
+
+export const WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+
+interface WorkersAiBinding {
+  run(model: string, input: Record<string, unknown>): Promise<{ response?: unknown } | unknown>;
+}
+
+function workersAi(): WorkersAiBinding | null {
+  const binding = (globalThis as unknown as { __TYT_WORKERS_AI?: WorkersAiBinding }).__TYT_WORKERS_AI;
+  return binding && typeof binding.run === "function" ? binding : null;
+}
+
+export function workersAiAvailable(): boolean {
+  return workersAi() !== null;
+}
+
+/** Lấy khối JSON đầu tiên trong câu trả lời (mô hình đôi khi bọc trong ```json). */
+function extractJson(raw: string): string {
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const body = fenced ? fenced[1] : raw;
+  const start = body.indexOf("{");
+  const end = body.lastIndexOf("}");
+  if (start < 0 || end <= start) return "{}";
+  const candidate = body.slice(start, end + 1);
+  try {
+    JSON.parse(candidate);
+    return candidate;
+  } catch {
+    return "{}";
+  }
+}
+
+async function runWorkersAi(system: string, prompt: string, json: boolean): Promise<string> {
+  const binding = workersAi();
+  if (!binding) throw new GoogleAiConfigError("Chưa gắn trợ lý dự phòng Workers AI.");
+  const sys = json
+    ? `${system}\n\nChỉ trả về MỘT đối tượng JSON hợp lệ, không thêm lời dẫn hay dấu \`\`\`.`
+    : system;
+  const result = (await binding.run(WORKERS_AI_MODEL, {
+    messages: [
+      { role: "system", content: sys },
+      { role: "user", content: prompt }
+    ],
+    max_tokens: 1500,
+    temperature: 0.3
+  })) as { response?: unknown };
+  const out = result && typeof result === "object" && "response" in result ? result.response : result;
+  const textOut = typeof out === "string" ? out : JSON.stringify(out ?? "");
+  return json ? extractJson(textOut) : textOut.trim();
+}
+
+export interface GenerateTextOptions {
+  connection: GoogleAiConnection;
+  model: string;
+  system: string;
+  /** Nội dung gửi Gemini (chuỗi hoặc phần ảnh). Dự phòng chỉ nhận phần chữ. */
+  contents: unknown[];
+  json?: boolean;
+  responseSchema?: unknown;
+}
+
+/**
+ * Gọi Gemini; lỗi (hết tiền, quá hạn mức, chưa cấu hình...) thì chuyển sang
+ * Workers AI nếu có. Lượt có ảnh không chuyển được: mô hình dự phòng chỉ đọc chữ.
+ */
+export async function generateAiText(opts: GenerateTextOptions): Promise<{ text: string; model: string; source: string }> {
+  const textParts = opts.contents.filter((c): c is string => typeof c === "string");
+  const hasImage = textParts.length !== opts.contents.length;
+  let googleError: unknown = null;
+
+  if (opts.connection.configured) {
+    try {
+      const ai = getGoogleAiClient(opts.connection);
+      const response = await ai.models.generateContent({
+        model: opts.model,
+        contents: opts.contents as never,
+        config: {
+          systemInstruction: opts.system,
+          responseMimeType: opts.json ? "application/json" : "text/plain",
+          ...(opts.responseSchema ? { responseSchema: opts.responseSchema as never } : {})
+        }
+      });
+      return { text: response.text || "", model: opts.model, source: opts.connection.source };
+    } catch (err) {
+      googleError = err;
+      console.error(`Lỗi gọi Google AI (${opts.connection.source}):`, err instanceof Error ? err.message : err);
+    }
+  } else {
+    googleError = new GoogleAiConfigError(opts.connection.hint);
+  }
+
+  if (!hasImage && workersAiAvailable()) {
+    const text = await runWorkersAi(opts.system, textParts.join("\n\n"), Boolean(opts.json));
+    return { text, model: WORKERS_AI_MODEL, source: "cloudflare-workers-ai" };
+  }
+  throw googleError;
 }

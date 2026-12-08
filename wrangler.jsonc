@@ -44,6 +44,9 @@
   "hyperdrive": [
     { "binding": "HYPERDRIVE", "id": "16f55098c1fd453da17bcd58e5187248" }
   ],
+  // Trợ lý AI dự phòng khi Google AI Studio lỗi hoặc hết tiền trả trước
+  // (Llama 3.3 của Cloudflare Workers AI, có hạn mức miễn phí mỗi ngày).
+  "ai": { "binding": "AI" },
   "r2_buckets": [
     { "binding": "BLOBS", "bucket_name": "tytbatxat-tep" }
   ],
