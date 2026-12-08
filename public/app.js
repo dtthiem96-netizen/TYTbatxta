@@ -464,6 +464,7 @@ async function startTeleconsultation(targetRoomId) {
 function endTeleconsultation(options) {
   const silent = options && options.silent;
   const wasActive = callActive;
+  stationLogFinish();
   callActive = false;
   consultRequested = false;
   consultRequestedBy = '';
@@ -1478,6 +1479,12 @@ async function acceptPatientCall(targetRoomId, patientName, symptoms, patientIdC
   if (targetRoomId !== previousRoomId) resetPatientIdCard();
   applyPatientIdCard(patientIdCardValue, 'Người dân tự nhập');
 
+  // Mở bản ghi lịch sử cuộc gọi của điểm trạm (bác sĩ vào hội chẩn thì không).
+  if (!claim.consult) {
+    if (stationLog && stationLog.roomId !== targetRoomId) stationLogFinish();
+    stationLogBegin();
+  }
+
   // Rời phòng cũ nếu đang ở phòng khác
   if (previousPeerId && previousRoomId && previousRoomId !== targetRoomId) {
     fetch(SIGNAL_URL, {
@@ -1551,6 +1558,9 @@ function updateConsultInviteButton() {
 
   const label = document.getElementById('station-invite-doctor-label');
   if (label) label.textContent = consultRequested ? 'Đã chuyển tuyến trên' : 'Chuyển tuyến trên';
+  // Nút "Chuyển tuyến trên" trong khung Ghi chép & Đơn thuốc.
+  const rxLabel = document.getElementById('station-rx-transfer-label');
+  if (rxLabel) rxLabel.textContent = consultRequested ? 'Đã chuyển tuyến (bấm để rút)' : 'Chuyển tuyến trên';
 }
 
 /** Bấm nút: chưa mời thì mời, đã mời thì rút lời mời. */
@@ -1857,6 +1867,7 @@ async function handleSignalMessage(msg) {
       const info = msg.payload || {};
       if (applyPatientIdCard(info.patientId, 'Người dân tự nhập')) {
         appendChatMessage('Hệ thống', `Đã nhận thông tin căn cước công dân của bệnh nhân: ${patientIdCard}`);
+        stationLogSoon();
       }
       const remoteName = String(info.patientName || '').trim();
       const nameInput = document.getElementById('patient-name');
@@ -1905,6 +1916,7 @@ async function handleSignalMessage(msg) {
         window.selectPrescriptionSigner(dx.signerId, false);
       }
       if (dx.diagnosis) appendChatMessage('Kết luận hội chẩn', dx.diagnosis);
+      stationLogSoon();
       break;
     }
 
@@ -4340,6 +4352,205 @@ async function saveClinicalNotesToCallLog(text) {
   }
 }
 
+/* ---------------------------------------------------------------------------
+   NHẬT KÝ CUỘC GỌI CỦA ĐIỂM TRẠM
+
+   Trước 08/12/2026 chỉ CMS ghi lịch sử cuộc gọi, nên lượt khám do cán bộ điểm
+   trạm tiếp nhận không có dòng nào (và đơn thuốc kê ở trạm không được lưu).
+   Nay trạm tự mở một bản ghi khi bấm "Tiếp nhận", cập nhật mỗi khi chẩn đoán,
+   đơn thuốc, lời dặn đổi, và chốt khi kết thúc cuộc gọi.
+   --------------------------------------------------------------------------- */
+let stationLog = null;          // { id, roomId, startedAt, callDate, callTime }
+const stationChatLog = [];
+let stationLogTimer = null;
+
+function stationLogBegin() {
+  if (IS_DOCTOR_MODULE || !roomId) return;
+  if (stationLog && stationLog.roomId === roomId) return; // quay lại đúng phòng cũ
+  const now = new Date();
+  stationLog = {
+    id: 'ST-' + now.getTime().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+    roomId,
+    startedAt: now.getTime(),
+    callDate: now.toLocaleDateString('vi-VN'),
+    callTime: now.toLocaleTimeString('vi-VN')
+  };
+  stationChatLog.length = 0;
+  stationLogSave('start');
+}
+
+function stationSignerName() {
+  const sel = document.getElementById('station-prescription-signer');
+  if (!sel || !sel.value) return '';
+  const opt = sel.options[sel.selectedIndex];
+  return opt ? String(opt.textContent || '').trim() : '';
+}
+
+function stationLogPayload(action, override) {
+  const val = (id) => document.getElementById(id)?.value?.trim() || '';
+  const o = override || {};
+  return {
+    action,
+    id: stationLog.id,
+    roomId: stationLog.roomId,
+    patientName: o.patientName || val('patient-name'),
+    patientId: o.patientId || patientIdCard || '',
+    stationCode: stationCode || '',
+    stationName: stationName(stationCode) || '',
+    callDate: stationLog.callDate,
+    callTime: stationLog.callTime,
+    startedAt: stationLog.startedAt,
+    endedAt: action === 'finish' ? Date.now() : null,
+    diagnosis: o.diagnosis || val('station-dx-diagnosis'),
+    treatmentPlan: o.treatmentPlan || '',
+    prescription: o.prescription || val('station-dx-drugs'),
+    doctorAdvice: o.doctorAdvice || val('station-doctor-advice'),
+    signerName: o.signerName || stationSignerName(),
+    clinicalNotes: val('clinical-notes'),
+    vitals: currentVitals || {},
+    chatTranscript: stationChatLog.slice(-500)
+  };
+}
+
+/** Ghi nhật ký; lỗi chỉ ghi ra console, không bao giờ làm gián đoạn cuộc gọi. */
+async function stationLogSave(action, override) {
+  if (!stationLog) return false;
+  if (stationLogTimer) { clearTimeout(stationLogTimer); stationLogTimer = null; }
+  try {
+    const token = (typeof window.getStationToken === 'function') ? window.getStationToken() : '';
+    const res = await fetch('/api/call-logs', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { Authorization: 'Bearer ' + token } : {}),
+      body: JSON.stringify(stationLogPayload(action, override)),
+      keepalive: action === 'finish'
+    });
+    return res.ok;
+  } catch (err) {
+    console.warn('Không ghi được lịch sử cuộc gọi của điểm trạm:', err && err.message);
+    return false;
+  }
+}
+
+/** Gộp nhịp cập nhật khi cán bộ đang gõ đơn. */
+function stationLogSoon() {
+  if (!stationLog) return;
+  if (stationLogTimer) clearTimeout(stationLogTimer);
+  stationLogTimer = setTimeout(() => stationLogSave('update'), 1500);
+}
+
+function stationLogFinish() {
+  if (!stationLog) return;
+  stationLogSave('finish');
+  stationLog = null;
+}
+
+/** Đơn đã chốt trong cửa sổ in A5 (mở từ bảng điểm trạm) ghi vào nhật ký. */
+window.stationReportToCallLog = function(rx) {
+  const r = rx || {};
+  if (stationLog) {
+    return stationLogSave('update', {
+      diagnosis: r.diagnosis, prescription: r.prescription, doctorAdvice: r.advice,
+      treatmentPlan: r.treatmentPlan, signerName: r.signerName, patientId: r.patientId, patientName: r.patientName
+    });
+  }
+  if (!roomId) return Promise.resolve(false);
+  const token = (typeof window.getStationToken === 'function') ? window.getStationToken() : '';
+  return fetch('/api/call-logs', {
+    method: 'POST',
+    headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { Authorization: 'Bearer ' + token } : {}),
+    body: JSON.stringify({
+      action: 'rx', roomId, diagnosis: r.diagnosis, prescription: r.prescription, doctorAdvice: r.advice,
+      treatmentPlan: r.treatmentPlan, signerName: r.signerName, patientId: r.patientId, patientName: r.patientName
+    })
+  }).then(res => res.ok).catch(() => false);
+};
+
+/** Đơn thuốc dạng dễ đọc cho người bệnh: "1. Tên - SL: ..." rồi cách dùng. */
+function stationDrugsForPatient(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return '';
+  const R = window.RxEditor;
+  if (!R || typeof R.parseText !== 'function') return raw;
+  const items = typeof R.forPrint === 'function' ? R.forPrint(R.parseText(raw)) : R.parseText(raw);
+  if (!items.length) return raw;
+  return items.map((it, i) => {
+    const head = `${i + 1}. ${it.name}${it.qty ? ' - SL: ' + it.qty : ''}`;
+    return it.dose ? `${head}\n   ${it.dose}` : head;
+  }).join('\n');
+}
+
+function stationDx() {
+  const val = (id) => document.getElementById(id)?.value?.trim() || '';
+  const signerId = document.getElementById('station-prescription-signer')?.value || '';
+  return {
+    diagnosis: val('station-dx-diagnosis'),
+    drugs: val('station-dx-drugs'),
+    advice: val('station-doctor-advice'),
+    signerId
+  };
+}
+
+/**
+ * Ô chẩn đoán / đơn thuốc / lời dặn của bảng điểm trạm vừa đổi: báo bác sĩ
+ * tuyến trên (nếu có trong phòng) và cập nhật nhật ký cuộc gọi.
+ */
+window.stationPrescriptionChanged = function() {
+  if (IS_DOCTOR_MODULE) return;
+  const dx = stationDx();
+  if (callActive && peerId) {
+    sendSignal('doctor_dx', {
+      diagnosis: dx.diagnosis,
+      plan: 'Khám và tư vấn trực tiếp từ điểm trạm',
+      drugs: dx.drugs,
+      advice: dx.advice,
+      signerId: dx.signerId
+    });
+  }
+  stationLogSoon();
+};
+
+/** Nút "Gửi đơn cho người bệnh": đơn hiện ngay ở khung "Kết luận" bên người dân. */
+function stationSendPrescriptionToPatient() {
+  const dx = stationDx();
+  if (!callActive || !peerId) {
+    showAlertBanner('Chưa có cuộc gọi đang diễn ra để gửi đơn cho người bệnh.', 'WARNING');
+    return;
+  }
+  if (!dx.diagnosis && !dx.drugs && !dx.advice) {
+    showAlertBanner('Chưa có chẩn đoán, thuốc hay lời dặn để gửi.', 'WARNING');
+    return;
+  }
+  const drugs = stationDrugsForPatient(dx.drugs);
+  // notes để trống: bản tin này chỉ mang kết luận, không ghi đè ghi chép lâm sàng của đầu bên kia.
+  sendSignal('notes', {
+    notes: '',
+    dx: { diagnosis: dx.diagnosis, plan: 'Khám và tư vấn trực tiếp từ điểm trạm', drugs },
+    signerId: dx.signerId
+  });
+  if (dx.advice) sendSignal('advice', { advice: dx.advice });
+  window.stationPrescriptionChanged();
+  stationLogSave('update');
+  appendChatMessage('Hệ thống', 'Đã gửi chẩn đoán, đơn thuốc và lời dặn sang màn hình của người bệnh.');
+}
+
+/** Nút "Kết thúc & lưu đơn": chốt nhật ký, báo hoàn thành lượt khám rồi rời cuộc gọi. */
+async function stationFinishAndArchive() {
+  if (!callActive) {
+    showAlertBanner('Không có cuộc gọi nào đang diễn ra.', 'WARNING');
+    return;
+  }
+  if (!window.confirm('Kết thúc cuộc gọi với người bệnh và lưu đơn vào lịch sử cuộc gọi?')) return;
+  if (stationLog) await stationLogSave('finish');
+  stationLog = null;
+  if (peerId) {
+    try { await signalPost({ action: 'complete' }); } catch (err) {
+      console.warn('Không cập nhật được trạng thái phòng khám:', err && err.message);
+    }
+  }
+  endTeleconsultation();
+  appendChatMessage('Hệ thống', 'Đã kết thúc lượt khám và lưu đơn vào lịch sử cuộc gọi.');
+}
+
 /** Ô "Diễn biến lâm sàng" trong cửa sổ Đơn thuốc A5: lưu hồ sơ, không in. */
 window.saveReportClinicalNotes = function(text) {
   if (window.__rptOpenedBy === 'cms' && typeof window.cmsSaveClinicalNotes === 'function') {
@@ -4671,13 +4882,17 @@ async function requestAIConsultation() {
       })
     });
 
-    const result = await response.json();
-    if (result.success && result.data) {
+    const result = await response.json().catch(() => null);
+    if (result && result.success && result.data) {
       currentAIAnalysis = result.data;
       renderAIResults(result.data);
+      appendChatMessage('Hệ thống', 'AI Co-Pilot đã cập nhật gợi ý chẩn đoán và cảnh báo.');
+    } else {
+      showAlertBanner((result && (result.error || result.message)) || 'AI Co-Pilot chưa trả kết quả, vui lòng thử lại.', 'WARNING');
     }
   } catch (err) {
     console.error('AI Co-pilot fetch error:', err);
+    showAlertBanner('Không kết nối được AI Co-Pilot. Buổi khám vẫn tiếp tục bình thường.', 'WARNING');
   }
 }
 
@@ -5143,14 +5358,12 @@ async function finishAndExportReport() {
 
   if (!reportData) {
     appendChatMessage('Hệ thống', 'Chưa lưu được phiếu khám lên máy chủ - bản in A5 vẫn sẵn sàng để in.');
-    return;
   }
 
-  // Đánh dấu buổi khám đã hoàn tất (chỉ khi đang thực sự ở trong một phòng khám).
-  if (callActive && peerId) {
-    signalPost({ action: 'complete' })
-      .catch(err => console.warn('Không cập nhật được trạng thái phòng khám:', err.message));
-  }
+  /* In đơn KHÔNG kết thúc lượt khám: trước đây bước này gửi "complete", máy chủ
+     phát "call-ended" và cửa sổ gọi của người dân tự đóng giữa chừng. Kết thúc
+     lượt khám nay là nút riêng "Kết thúc & lưu đơn". */
+  stationLogSave('update');
 }
 
 /** Đổ toàn bộ dữ liệu buổi khám vào cửa sổ Phiếu khám & Đơn thuốc khổ A5. */
@@ -5469,6 +5682,10 @@ function sendChatMessage() {
 }
 
 function appendChatMessage(sender, text, time = '') {
+  if (stationLog) {
+    stationChatLog.push({ sender: String(sender || ''), text: String(text || ''), time: time || new Date().toLocaleTimeString('vi-VN') });
+    stationLogSoon();
+  }
   const chatBox = document.getElementById('chat-box');
   if (!chatBox) return;
   const msgEl = document.createElement('div');
@@ -5665,6 +5882,8 @@ window.handleCoordinatorTermKey = function(event) {
 window.applyCoordinatorDraft = applyCoordinatorDraft;
 window.resetCoordinator = resetCoordinator;
 window.finishAndExportReport = finishAndExportReport;
+window.stationSendPrescriptionToPatient = stationSendPrescriptionToPatient;
+window.stationFinishAndArchive = stationFinishAndArchive;
 window.closeReportModal = closeReportModal;
 window.openLoginModal = openLoginModal;
 window.closeLoginModal = closeLoginModal;

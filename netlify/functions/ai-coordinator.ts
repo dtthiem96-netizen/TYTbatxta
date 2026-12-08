@@ -1,7 +1,8 @@
 import { authErrorResponse, requireAnyScope } from "../lib/auth.js";
 import {
   describeGoogleAiError,
-  getGoogleAiClient,
+  generateAiText,
+  workersAiAvailable,
   normalizeModel,
   resolveGoogleAiConnection
 } from "../lib/google-ai.js";
@@ -468,9 +469,8 @@ async function handle(req: Request) {
 
   // --- Lớp diễn đạt: Gemini viết lại lời cho hai nhóm người nghe ---
   const connection = resolveGoogleAiConnection();
-  if (connection.configured) {
+  if (connection.configured || workersAiAvailable()) {
     try {
-      const ai = getGoogleAiClient(connection);
       model = normalizeModel(connection.model);
 
       const prompt = [
@@ -497,15 +497,15 @@ async function handle(req: Request) {
         .filter(Boolean)
         .join("\n");
 
-      const response = await ai.models.generateContent({
+      const response = await generateAiText({
+        connection,
         model,
+        system: SYSTEM_INSTRUCTION,
         contents: [prompt],
-        config: {
-          systemInstruction: SYSTEM_INSTRUCTION,
-          responseMimeType: "application/json",
-          responseSchema: RESPONSE_SCHEMA as never
-        }
+        json: true,
+        responseSchema: RESPONSE_SCHEMA
       });
+      model = response.model;
 
       const parsed = JSON.parse(response.text || "{}");
 
@@ -542,7 +542,7 @@ async function handle(req: Request) {
           if (line && !redFlags.includes(line)) redFlags.push(line);
         }
       }
-      source = connection.source;
+      source = response.source;
     } catch (err: unknown) {
       // Mất mạng hay hết hạn ngạch AI không được phép làm treo buổi khám:
       // phần dựng bằng bộ luật ở trên đã đủ dùng, chỉ ghi lại nguyên nhân.

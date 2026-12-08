@@ -3778,11 +3778,20 @@
                         </div>
 
                         <div class="grid grid-cols-2 gap-2 pt-1">
-                            <button onclick="window.requestAIConsultation()" class="w-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-2 rounded-xl text-xs transition flex items-center justify-center gap-1 shadow">
-                                <i class="fas fa-brain"></i> AI Co-Pilot
+                            <button type="button" onclick="window.stationSendPrescriptionToPatient()" title="Gửi chẩn đoán, đơn thuốc và lời dặn sang màn hình của người bệnh" class="w-full bg-cyan-600 hover:bg-cyan-500 text-white font-bold py-2 rounded-xl text-xs transition flex items-center justify-center gap-1 shadow">
+                                <i class="fas fa-paper-plane"></i> Gửi đơn cho người bệnh
                             </button>
-                            <button onclick="window.finishAndExportReport()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 rounded-xl text-xs transition flex items-center justify-center gap-1 shadow">
+                            <button type="button" id="station-rx-transfer-btn" onclick="window.inviteSuperiorDoctor()" title="Chuyển ca đang khám lên Bác sĩ tuyến trên (gửi kèm số BHYT/CCCD và sinh hiệu)" class="w-full bg-violet-600 hover:bg-violet-500 text-white font-bold py-2 rounded-xl text-xs transition flex items-center justify-center gap-1 shadow">
+                                <i class="fas fa-share-from-square"></i> <span id="station-rx-transfer-label">Chuyển tuyến trên</span>
+                            </button>
+                            <button type="button" onclick="window.finishAndExportReport()" title="Mở đơn A5 để in. Cuộc gọi video vẫn tiếp tục." class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 rounded-xl text-xs transition flex items-center justify-center gap-1 shadow">
                                 <i class="fas fa-file-invoice"></i> In Đơn A5
+                            </button>
+                            <button type="button" onclick="window.stationFinishAndArchive()" title="Lưu đơn vào lịch sử cuộc gọi rồi kết thúc cuộc gọi với người bệnh" class="w-full bg-rose-600 hover:bg-rose-500 text-white font-bold py-2 rounded-xl text-xs transition flex items-center justify-center gap-1 shadow">
+                                <i class="fas fa-box-archive"></i> Kết thúc &amp; lưu đơn
+                            </button>
+                            <button type="button" onclick="window.requestAIConsultation()" class="col-span-2 w-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-2 rounded-xl text-xs transition flex items-center justify-center gap-1 shadow">
+                                <i class="fas fa-brain"></i> AI Co-Pilot
                             </button>
                         </div>
                     </div>
@@ -11709,6 +11718,8 @@
         };
 
         window.syncStationPrescriptionData = function() {
+            // Bảng điểm trạm (app.js): báo bác sĩ trong phòng và cập nhật lịch sử cuộc gọi.
+            if (typeof window.stationPrescriptionChanged === 'function') window.stationPrescriptionChanged();
             const diag = document.getElementById('station-dx-diagnosis')?.value || '';
             const drugs = document.getElementById('station-dx-drugs')?.value || '';
             const advice = document.getElementById('station-doctor-advice')?.value || '';
@@ -12077,12 +12088,12 @@
             window.renderSignerSelectors();
             window.renderActiveSignerPreview();
 
-            if (TELE.roomId && TELE.peerId) {
-                try {
-                    await teleApiPost({ action: 'complete', appointmentId: TELE.appointmentId });
-                } catch (err) {
-                    console.warn('Không cập nhật được trạng thái phòng khám:', err);
-                }
+            /* In đơn KHÔNG kết thúc cuộc gọi: trước đây bước này gửi "complete",
+               máy chủ phát "call-ended" và cửa sổ gọi của người dân tự đóng.
+               Chỉ lưu đơn hiện tại vào lịch sử cuộc gọi. */
+            if (cmsFocusedRoomId && CMS_CALLS.has(cmsFocusedRoomId)) {
+                cmsCaptureFocusedState();
+                window.callLogUpdateSession(CMS_CALLS.get(cmsFocusedRoomId));
             }
             if (TELE.appointmentId) window.completeAppointment(TELE.appointmentId);
 
@@ -12329,7 +12340,42 @@
             `;
         }
 
+        /** Đơn chốt trong cửa sổ A5 (lúc in / tải về) ghi vào lịch sử cuộc gọi. */
+        window.saveReportToCallLog = function() {
+            const val = (id) => { const el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; };
+            const sel = document.getElementById('rpt-edit-signer-select');
+            const signerName = sel && sel.value && sel.options[sel.selectedIndex] ? String(sel.options[sel.selectedIndex].textContent || '').trim() : '';
+            const rx = {
+                diagnosis: val('rpt-edit-diagnosis'),
+                prescription: val('rpt-edit-prescription'),
+                advice: val('rpt-edit-advice'),
+                treatmentPlan: val('rpt-edit-treatment'),
+                patientId: val('rpt-edit-idcard'),
+                patientName: val('rpt-edit-patient-name'),
+                signerName
+            };
+            if (!rx.diagnosis && !rx.prescription && !rx.advice) return Promise.resolve(null);
+            if (window.__rptOpenedBy === 'station' && typeof window.stationReportToCallLog === 'function') {
+                return window.stationReportToCallLog(rx);
+            }
+            const room = TELE.roomId || cmsFocusedRoomId;
+            const session = room ? CMS_CALLS.get(room) : null;
+            if (session && session.logId) {
+                session.dx = Object.assign({}, session.dx || {}, {
+                    diagnosis: rx.diagnosis || (session.dx && session.dx.diagnosis) || '',
+                    plan: rx.treatmentPlan || (session.dx && session.dx.plan) || '',
+                    drugs: rx.prescription || (session.dx && session.dx.drugs) || ''
+                });
+                if (rx.advice) session.advice = rx.advice;
+                if (rx.patientId) session.patientId = rx.patientId;
+                return window.callLogUpdateSession(session);
+            }
+            if (!room) return Promise.resolve(null);
+            return callLogSilent(Object.assign({ action: 'rx', roomId: room, doctorAdvice: rx.advice }, rx));
+        };
+
         window.printReportA5 = function() {
+            try { window.saveReportToCallLog(); } catch (e) { console.warn(e); }
             const printWin = window.open('', '_blank');
             if (!printWin) {
                 window.showToast("Trình duyệt đã chặn pop-up. Vui lòng cho phép pop-up để in đơn thuốc A5.");
@@ -12383,6 +12429,7 @@
         }
 
         window.downloadReportWord = function() {
+            try { window.saveReportToCallLog(); } catch (e) { console.warn(e); }
             const data = rxCollectData();
             // Word đọc HTML nhưng không hỗ trợ flexbox: đổi hai khu vực dàn ngang
             // (đầu trang và khối chữ ký) sang bảng để bản .doc không bị vỡ khung.
@@ -15196,6 +15243,6 @@ table.lay td { border: none; padding: 0; vertical-align: top; }
     </script>
     <script src="/assets/rx-editor.js?v=20261201c" defer></script>
     <script src="/assets/patient-history.js?v=20261201" defer></script>
-    <script src="/app.js" defer></script>
+    <script src="/app.js?v=20261208" defer></script>
 </body>
 </html>

@@ -94,6 +94,8 @@ function asNetlifyRequest(req: Request): Request {
 /** db/index.ts đòi NETLIFY_DB_URL khác rỗng; kết nối thật do lớp đệm lấy từ Env. */
 function primeProcessEnv(env: Env) {
   const proc = (globalThis as unknown as { process?: { env: Record<string, string | undefined> } }).process;
+  // Trợ lý AI dự phòng (binding "AI" trong wrangler.jsonc), xem netlify/lib/google-ai.ts.
+  if (env.AI) (globalThis as unknown as { __TYT_WORKERS_AI?: unknown }).__TYT_WORKERS_AI = env.AI;
   if (!proc) return;
   if (!proc.env.NETLIFY_DB_URL && databaseUrl(env)) {
     proc.env.NETLIFY_DB_URL = "postgres://cloudflare-worker/database";
