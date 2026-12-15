@@ -471,6 +471,40 @@ await check("LOG-03", "Cán bộ Trạm B không sửa được nhật ký cuộ
   return { ok: r.status === 403 && !row.diagnosis, detail: `HTTP ${r.status}` };
 });
 
+const KSK = [
+  { id: "ksk-00000000aaaa", patientName: "NGƯỜI THỬ KSK", dob: "01/01/1980", gender: "Nam", address: "Thôn 1, Xã Bát Xát", examDate: "02/06/2026", examAt: Date.UTC(2026, 5, 2, 1), doctor: "BS. Giả", clinicalNotes: "Chỉ số: HA 120/80 mmHg", vitals: { bp: "120/80" } },
+  { id: "ksk-00000000bbbb", patientName: "NGƯỜI THỬ KSK", dob: "01/01/1980", examDate: "03/07/2026", examAt: Date.UTC(2026, 6, 3, 1), doctor: "BS. Giả", clinicalNotes: "Chỉ số: Mạch 80 l/p" },
+  { id: "khong-hop-le", patientName: "X", examAt: 1 }
+];
+await check("LOG-04", "Chỉ Quản trị viên nhập được lịch sử khám từ báo cáo", async () => {
+  const s = await call("call-logs", { method: "POST", as: "stationA", body: { action: "import", records: KSK } });
+  const d = await call("call-logs", { method: "POST", as: "doctor", body: { action: "import", records: KSK } });
+  const c = await one("select count(*)::int n from call_logs where id like 'ksk-%'");
+  return { ok: s.status === 403 && d.status === 403 && c.n === 0, detail: `trạm=${s.status}, bác sĩ=${d.status}, bản ghi=${c.n}` };
+});
+await check("LOG-05", "Nhập lịch sử khám: ghi đúng, nhập lại không nhân đôi, bỏ dòng sai mã", async () => {
+  const a = await call("call-logs", { method: "POST", as: "admin", body: { action: "import", records: KSK } });
+  const b = await call("call-logs", { method: "POST", as: "admin", body: { action: "import", records: KSK } });
+  const row = await one("select operator_role r, operator_name o, station_code s, call_date d, status st from call_logs where id='ksk-00000000aaaa'");
+  const c = await one("select count(*)::int n from call_logs where id like 'ksk-%'");
+  return { ok: a.data?.inserted === 2 && a.data?.invalid === 1 && b.data?.inserted === 0 && b.data?.skipped === 2 && c.n === 2 && row.r === "import" && row.o === "BS. Giả" && row.st === "COMPLETED", detail: `lần 1=${JSON.stringify(a.data)}, lần 2=${JSON.stringify(b.data)}, ${JSON.stringify(row)}` };
+});
+await check("LOG-06", "Tra cứu theo họ tên: cán bộ trạm thấy lịch sử nhập, nhưng danh sách chung vẫn chỉ của trạm mình", async () => {
+  const byName = await call("call-logs", { path: "call-logs?patientName=" + encodeURIComponent("người thử ksk"), as: "stationB" });
+  const list = await call("call-logs", { as: "stationB" });
+  const n = (byName.data?.callLogs || []).length;
+  const leak = (list.data?.callLogs || []).some((l) => l.id.startsWith("ksk-") || l.id === "CL-A");
+  const other = await call("call-logs", { path: "call-logs?patientName=" + encodeURIComponent("Người Thử A"), as: "stationB" });
+  return { ok: n === 2 && !leak && (other.data?.callLogs || []).length === 0, detail: `theo tên=${n}, lộ ở danh sách=${leak}, cuộc gọi trạm khác theo tên=${(other.data?.callLogs || []).length}` };
+});
+await check("LOG-07", "Xoá dữ liệu đã nhập chỉ xoá bản ghi nhập, giữ cuộc gọi thật", async () => {
+  const s = await call("call-logs", { method: "POST", as: "stationA", body: { action: "purge-import" } });
+  const r = await call("call-logs", { method: "POST", as: "admin", body: { action: "purge-import" } });
+  const c = await one("select count(*)::int n from call_logs where id like 'ksk-%'");
+  const real = await one("select count(*)::int n from call_logs where id in ('CL-A','CL-B')");
+  return { ok: s.status === 403 && r.data?.deleted === 2 && c.n === 0 && real.n === 2, detail: `trạm=${s.status}, xoá=${r.data?.deleted}, còn thật=${real.n}` };
+});
+
 console.log("\n== Tệp đính kèm ==");
 await check("ATT-01", "Tệp tải lên khai Content-Type text/html không chạy được như trang web", async () => {
   globalThis.__SECTEST_BLOBS = globalThis.__SECTEST_BLOBS || new Map();

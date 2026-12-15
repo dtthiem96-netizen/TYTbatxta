@@ -16,6 +16,10 @@
  *        rx       ghi chẩn đoán, thuốc đã kê, lời dặn (lúc in đơn) vào lượt gọi
  *                 mới nhất của một phòng
  *        delete   xoá một bản ghi (chỉ Quản trị viên)
+ *        import   nhập lô lịch sử khám sức khỏe từ báo cáo (chỉ Quản trị viên),
+ *                 tối đa 500 bản ghi/lần, trùng mã thì bỏ qua (nhập lại an toàn)
+ *        purge-import  xoá toàn bộ bản ghi đã nhập từ báo cáo (chỉ Quản trị viên)
+ *   GET  ...&patientName=  tra cứu theo họ tên khi người bệnh chưa có số BHYT/CCCD
  *
  * Bản ghi chứa bệnh sử và lời thoại của bệnh nhân, nên KHÔNG có tuyến công
  * khai: mọi lượt gọi đều phải kèm phiếu phiên còn hiệu lực. Cán bộ có quyền
@@ -34,6 +38,15 @@ const headers = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS"
 };
+
+/* Lịch sử khám sức khỏe nhập từ báo cáo của Trung tâm Y tế khu vực Bát Xát
+   (khám trực tiếp, không phải cuộc gọi). Đánh dấu bằng operatorRole "import" và
+   một mã phòng chung để có thể xoá toàn bộ khi cần nhập lại. */
+const IMPORT_ROLE = "import";
+const IMPORT_ROOM = "nhap-ksk-ttyt-kv-batxat";
+const IMPORT_STATION_CODE = "TTYT-KV-BATXAT";
+const IMPORT_STATION_NAME = "TTYT khu vực Bát Xát (khám sức khỏe)";
+const IMPORT_BATCH_MAX = 500;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { headers, status });
 
@@ -164,15 +177,24 @@ export default async (req: Request) => {
       const q = text(url.searchParams.get("q"));
       // Tra cứu lịch sử khám của một người bệnh theo số BHYT/CCCD (khớp đúng số).
       const patientId = clamp(url.searchParams.get("patientId"), 60).replace(/\s+/g, "");
+      // Tra cứu theo họ tên (khớp đúng cả họ tên, không phân biệt hoa thường).
+      const patientName = clamp(url.searchParams.get("patientName"), 200).replace(/\s+/g, " ");
+      const lookup = Boolean(patientId || patientName);
 
       const filters: SQL[] = [];
       /* Cán bộ điểm trạm chỉ đọc nhật ký của trạm mình (hoặc cuộc gọi chính mình
-         nhận). Bản ghi chứa đơn thuốc và toàn văn trò chuyện với người bệnh. */
+         nhận). Bản ghi chứa đơn thuốc và toàn văn trò chuyện với người bệnh.
+         Khi tra cứu lịch sử của một người bệnh cụ thể, cán bộ trạm được xem thêm
+         lịch sử khám sức khỏe nhập từ báo cáo của TTYT khu vực (dùng chung). */
       if (!servesAllStations(auth)) {
-        filters.push(
-          or(eq(callLogs.stationCode, boundStationOf(auth) || "__none__"), eq(callLogs.operatorUsername, auth.user.username)) as SQL
-        );
+        const own = [
+          eq(callLogs.stationCode, boundStationOf(auth) || "__none__"),
+          eq(callLogs.operatorUsername, auth.user.username)
+        ];
+        if (lookup) own.push(eq(callLogs.operatorRole, IMPORT_ROLE));
+        filters.push(or(...own) as SQL);
       }
+      if (patientName) filters.push(ilike(callLogs.patientName, patientName.replace(/[%_\\]/g, "\\$&")));
       if (roomId) filters.push(eq(callLogs.roomId, roomId));
       if (station) filters.push(eq(callLogs.stationCode, station));
       if (patientId) filters.push(ilike(callLogs.patientId, patientId.replace(/[%_\\]/g, "\\$&")));
@@ -206,6 +228,66 @@ export default async (req: Request) => {
 
       const action = text((body as any).action) || "update";
       const id = clamp((body as any).id, 120);
+
+      if (action === "import") {
+        // Nhập hàng loạt hồ sơ khám: chỉ Quản trị viên.
+        const admin = await requireScope(req, "admin");
+        const list = Array.isArray((body as any).records) ? (body as any).records : null;
+        if (!list || !list.length) return json({ success: false, error: "Không có bản ghi nào để nhập." }, 400);
+        if (list.length > IMPORT_BATCH_MAX) {
+          return json({ success: false, error: `Mỗi lần nhập tối đa ${IMPORT_BATCH_MAX} bản ghi.` }, 400);
+        }
+        const values = [] as any[];
+        let invalid = 0;
+        for (const r of list) {
+          const rid = clamp(r && r.id, 120);
+          const name = clamp(r && r.patientName, 200).replace(/\s+/g, " ");
+          const at = num(r && r.examAt);
+          if (!/^ksk-[a-z0-9]{8,40}$/.test(rid) || !name || at === null) { invalid++; continue; }
+          const vitals = {
+            ...(r.vitals && typeof r.vitals === "object" ? r.vitals : {}),
+            dob: clamp(r.dob, 20), gender: clamp(r.gender, 20), address: clamp(r.address, 300),
+            workplace: clamp(r.workplace, 300), source: clamp(r.source, 120)
+          };
+          values.push({
+            id: rid,
+            roomId: IMPORT_ROOM,
+            patientName: name,
+            patientId: clamp(r.patientId, 60).replace(/\s+/g, "").toUpperCase() || null,
+            stationCode: IMPORT_STATION_CODE,
+            stationName: IMPORT_STATION_NAME,
+            operatorName: clamp(r.doctor, 200) || "Không rõ",
+            operatorUsername: `nhap:${admin.user.username}`.slice(0, 120),
+            operatorRole: IMPORT_ROLE,
+            callDate: clamp(r.examDate, 40) || null,
+            callTime: "Khám sức khỏe",
+            startedAt: at,
+            endedAt: at,
+            durationSec: 0,
+            diagnosis: clamp(r.diagnosis, 4000) || null,
+            clinicalNotes: clamp(r.clinicalNotes, 8000) || null,
+            vitalsJson: JSON.stringify(vitals).slice(0, 4000),
+            chatTranscript: "[]",
+            chatCount: 0,
+            status: "COMPLETED",
+            ts: at
+          });
+        }
+        let inserted = 0;
+        if (values.length) {
+          const rows = await db.insert(callLogs).values(values).onConflictDoNothing().returning({ id: callLogs.id });
+          inserted = rows.length;
+        }
+        return json({ success: true, received: list.length, inserted, skipped: values.length - inserted, invalid });
+      }
+
+      if (action === "purge-import") {
+        await requireScope(req, "admin");
+        const gone = await db.delete(callLogs)
+          .where(and(eq(callLogs.operatorRole, IMPORT_ROLE), eq(callLogs.roomId, IMPORT_ROOM)))
+          .returning({ id: callLogs.id });
+        return json({ success: true, deleted: gone.length });
+      }
 
       if (action === "delete") {
         // Xoá nhật ký là thao tác nhạy cảm: chỉ Quản trị viên được phép.

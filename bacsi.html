@@ -811,7 +811,7 @@
                     <div>
                         <label class="block text-[10px] font-bold text-sky-300 mb-1" for="patient-history">Tiền sử bệnh &amp; thuốc đang dùng</label>
                         <input type="text" id="patient-history" placeholder="VD: Tăng huyết áp 3 năm, đang uống Amlodipin 5mg" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500">
-                            <div data-patient-history data-idcard-input="station-patient-idcard"></div>
+                            <div data-patient-history data-idcard-input="station-patient-idcard" data-name-input="patient-name"></div>
                     </div>
 
                     <div class="grid grid-cols-3 gap-1.5">
@@ -883,7 +883,7 @@
     <!-- doctor.js phải nạp TRƯỚC app.js: nó đặt window.STATION_MODULE_SCOPE và các
          hàm khung (phiên đăng nhập, cửa sổ, chữ ký số, bản in A5) mà app.js gọi tới. -->
     <script src="/assets/rx-editor.js?v=20261201c" defer></script>
-    <script src="/assets/patient-history.js?v=20261201" defer></script>
+    <script src="/assets/patient-history.js?v=20261215" defer></script>
     <script src="/doctor.js" defer></script>
     <script src="/app.js?v=20261208" defer></script>
 </body>

@@ -3816,7 +3816,7 @@
                         <div>
                             <label class="block text-[10px] font-bold text-sky-300 mb-1" for="patient-history">Tiền sử bệnh &amp; thuốc đang dùng</label>
                             <input type="text" id="patient-history" placeholder="VD: Tăng huyết áp 3 năm, đang uống Amlodipin 5mg" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500">
-                            <div data-patient-history data-idcard-input="station-patient-idcard"></div>
+                            <div data-patient-history data-idcard-input="station-patient-idcard" data-name-input="patient-name"></div>
                         </div>
 
                         <div class="grid grid-cols-3 gap-1.5">
@@ -5076,8 +5076,16 @@
                                     </h3>
                                     <p class="text-sm text-gray-500 mt-1">Nhật ký từng lượt tiếp nhận cuộc gọi: thời gian &amp; ngày gọi, điểm tiếp nhận, cán bộ nhận cuộc gọi, đơn thuốc đã kê và toàn bộ nội dung trò chuyện trong buổi khám.</p>
                                 </div>
-                                <button type="button" onclick="window.refreshCallLogs(true)" class="bg-white border border-gray-300 text-gray-700 font-bold px-4 py-2 rounded-lg hover:bg-gray-50 transition text-sm whitespace-nowrap"><i class="fas fa-rotate mr-1"></i> Tải lại lịch sử</button>
+                                <div class="flex flex-wrap gap-2">
+                                    <button type="button" onclick="window.refreshCallLogs(true)" class="bg-white border border-gray-300 text-gray-700 font-bold px-4 py-2 rounded-lg hover:bg-gray-50 transition text-sm whitespace-nowrap"><i class="fas fa-rotate mr-1"></i> Tải lại lịch sử</button>
+                                    <label class="bg-indigo-50 border border-indigo-300 text-indigo-800 font-bold px-4 py-2 rounded-lg hover:bg-indigo-100 transition text-sm whitespace-nowrap cursor-pointer" title="Quản trị viên: nhập tệp .json lịch sử khám sức khỏe đã chuẩn hoá từ báo cáo">
+                                        <i class="fas fa-file-import mr-1"></i> Nhập lịch sử khám (.json)
+                                        <input type="file" id="call-log-import-file" accept=".json,application/json" class="hidden" onchange="window.importCallLogHistory(this)">
+                                    </label>
+                                    <button type="button" onclick="window.purgeImportedCallLogs()" class="bg-white border border-red-200 text-red-600 font-bold px-3 py-2 rounded-lg hover:bg-red-50 transition text-xs whitespace-nowrap" title="Xoá toàn bộ lịch sử đã nhập từ báo cáo (không ảnh hưởng cuộc gọi thật)"><i class="fas fa-eraser mr-1"></i> Xoá dữ liệu đã nhập</button>
+                                </div>
                             </div>
+                            <div id="call-log-import-status" class="hidden mb-4 bg-indigo-50 border border-indigo-200 text-indigo-900 rounded-xl px-4 py-3 text-sm font-bold"></div>
 
                             <!-- Cảnh báo khi phiên chưa được máy chủ xác thực -->
                             <div id="call-log-auth-warning" class="hidden mb-4 bg-amber-50 border border-amber-300 text-amber-900 rounded-xl px-4 py-3 text-sm font-bold">
@@ -9710,6 +9718,13 @@
             });
         }
 
+        /** Ngày sinh + địa chỉ của lượt khám nhập từ báo cáo (không có số thẻ). */
+        function callLogImportedPatient(log) {
+            let v = {};
+            try { v = log.vitalsJson ? JSON.parse(log.vitalsJson) : {}; } catch (err) { v = {}; }
+            return [v.dob ? 'SN ' + v.dob : '', v.address].filter(Boolean).join(' • ') || 'Chưa có BHYT/CCCD';
+        }
+
         function callLogPad(n) { return String(n).padStart(2, '0'); }
 
         function callLogDateKey(log) {
@@ -9822,7 +9837,7 @@
                     </td>
                     <td class="p-3">
                         <span class="font-bold text-gray-900">${teleEscape(log.patientName || 'Chưa rõ tên')}</span>
-                        <span class="block text-[11px] text-gray-500 mt-0.5"><i class="fas fa-id-card mr-1"></i>${teleEscape(log.patientId || 'Chưa có BHYT/CCCD')}</span>
+                        <span class="block text-[11px] text-gray-500 mt-0.5"><i class="fas fa-id-card mr-1"></i>${teleEscape(log.patientId || (log.operatorRole === 'import' ? callLogImportedPatient(log) : 'Chưa có BHYT/CCCD'))}</span>
                     </td>
                     <td class="p-3 text-center font-bold text-gray-700 whitespace-nowrap">${teleEscape(callLogDuration(log))}</td>
                     <td class="p-3">${rxCell}</td>
@@ -9861,6 +9876,63 @@
             }
         };
 
+        /**
+         * Nhập lịch sử khám sức khỏe (báo cáo TTYT khu vực Bát Xát) vào lịch sử
+         * khám từ xa. Tệp .json dạng { format: 'tytbatxat-ksk-v1', records: [...] }
+         * được gửi theo lô 500 bản ghi; bản ghi đã có (trùng mã) được bỏ qua nên
+         * nhập lại cùng tệp nhiều lần vẫn an toàn.
+         */
+        window.importCallLogHistory = async function(input) {
+            const file = input && input.files && input.files[0];
+            if (input) input.value = '';
+            if (!file) return;
+            const box = document.getElementById('call-log-import-status');
+            const say = (msg) => { if (box) { box.classList.remove('hidden'); box.textContent = msg; } };
+            let data;
+            try {
+                data = JSON.parse(await file.text());
+            } catch (err) {
+                return say('Tệp không đọc được (không phải JSON hợp lệ).');
+            }
+            const records = data && data.format === 'tytbatxat-ksk-v1' && Array.isArray(data.records) ? data.records : null;
+            if (!records || !records.length) return say('Tệp không đúng mẫu lịch sử khám sức khỏe (tytbatxat-ksk-v1).');
+            if (!confirm(`Nhập ${records.length.toLocaleString('vi-VN')} lượt khám vào lịch sử khám từ xa?`)) return say('Đã huỷ nhập.');
+
+            const BATCH = 500;
+            let inserted = 0, skipped = 0, invalid = 0;
+            for (let i = 0; i < records.length; i += BATCH) {
+                const part = records.slice(i, i + BATCH);
+                let tries = 0;
+                for (;;) {
+                    try {
+                        const res = await window.callLogRequest({ action: 'import', records: part });
+                        inserted += res.inserted || 0; skipped += res.skipped || 0; invalid += res.invalid || 0;
+                        break;
+                    } catch (err) {
+                        if (++tries >= 3) {
+                            return say(`Dừng ở bản ghi ${i + 1}: ${err.message || 'lỗi máy chủ'}. Đã nhập ${inserted}. Chọn lại tệp để nhập tiếp (bản ghi đã có sẽ tự bỏ qua).`);
+                        }
+                        await new Promise(r => setTimeout(r, 1500 * tries));
+                    }
+                }
+                say(`Đang nhập... ${Math.min(i + BATCH, records.length).toLocaleString('vi-VN')}/${records.length.toLocaleString('vi-VN')} (mới ${inserted}, đã có ${skipped})`);
+            }
+            say(`Xong: nhập mới ${inserted.toLocaleString('vi-VN')} lượt khám, bỏ qua ${skipped.toLocaleString('vi-VN')} lượt đã có${invalid ? `, ${invalid} dòng lỗi` : ''}.`);
+            window.refreshCallLogs(false);
+        };
+
+        window.purgeImportedCallLogs = async function() {
+            if (!confirm('Xoá TOÀN BỘ lịch sử khám đã nhập từ báo cáo? Cuộc gọi khám từ xa thật không bị ảnh hưởng.')) return;
+            const box = document.getElementById('call-log-import-status');
+            try {
+                const res = await window.callLogRequest({ action: 'purge-import' });
+                if (box) { box.classList.remove('hidden'); box.textContent = `Đã xoá ${res.deleted || 0} lượt khám đã nhập.`; }
+                window.refreshCallLogs(false);
+            } catch (err) {
+                window.showToast(err.message || 'Không xoá được dữ liệu đã nhập.');
+            }
+        };
+
         window.openCallLogDetail = function(id) {
             const log = callLogsData.find(l => l.id === id);
             if (!log) return window.showToast('Không tìm thấy bản ghi cuộc gọi này.');
@@ -9880,8 +9952,12 @@
                 vitals.hr ? `Nhịp tim ${vitals.hr} bpm` : '',
                 vitals.spo2 ? `SpO2 ${vitals.spo2}%` : '',
                 vitals.temp ? `Nhiệt độ ${vitals.temp}°C` : '',
-                vitals.weight ? `Cân nặng ${vitals.weight} kg` : ''
+                vitals.weight ? `Cân nặng ${vitals.weight} kg` : '',
+                vitals.height ? `Chiều cao ${vitals.height} cm` : '',
+                vitals.bmi ? `BMI ${vitals.bmi}` : ''
             ].filter(Boolean).join(' • ');
+            const patientLabel = [log.patientName, vitals.dob ? `SN ${vitals.dob}` : '', vitals.gender, vitals.address]
+                .filter(Boolean).join(' • ');
 
             const infoCard = (icon, label, value) => `
                 <div class="bg-gray-50 border border-gray-200 rounded-xl p-3">
@@ -9895,7 +9971,7 @@
                     ${infoCard('fa-calendar-day', 'Ngày gọi', log.callDate)}
                     ${infoCard('fa-location-dot', 'Điểm tiếp nhận cuộc gọi', log.stationName || log.stationCode)}
                     ${infoCard('fa-user-doctor', 'Cán bộ nhận cuộc gọi', log.operatorName)}
-                    ${infoCard('fa-user-injured', 'Bệnh nhân', log.patientName)}
+                    ${infoCard('fa-user-injured', 'Bệnh nhân', patientLabel)}
                     ${infoCard('fa-hourglass-half', 'Thời lượng cuộc gọi', callLogDuration(log))}
                 </div>
 
@@ -15242,7 +15318,7 @@ table.lay td { border: none; padding: 0; vertical-align: top; }
         };
     </script>
     <script src="/assets/rx-editor.js?v=20261201c" defer></script>
-    <script src="/assets/patient-history.js?v=20261201" defer></script>
+    <script src="/assets/patient-history.js?v=20261215" defer></script>
     <script src="/app.js?v=20261208" defer></script>
 </body>
 </html>

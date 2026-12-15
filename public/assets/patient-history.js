@@ -5,7 +5,9 @@
  * hiện nút "Tra cứu lịch sử khám", gọi GET /api/call-logs?patientId=... và liệt
  * kê các lần khám trước của đúng số BHYT/CCCD đó: ngày giờ, điểm trạm, cán bộ,
  * chẩn đoán, diễn biến lâm sàng, thuốc đã kê và lời dặn. Tự tra lại khi số thẻ
- * trong ô thay đổi.
+ * trong ô thay đổi. Khi chưa có số thẻ mà có ô họ tên (data-name-input), tra
+ * cứu theo đúng họ tên, gồm cả lịch sử khám sức khỏe nhập từ báo cáo của TTYT
+ * khu vực Bát Xát (hiện kèm ngày sinh, địa chỉ để cán bộ đối chiếu đúng người).
  *
  * Phiếu đăng nhập lấy từ phiên CMS (cán bộ nhận cuộc gọi trong CMS) hoặc phiên
  * điểm trạm. Máy chủ chỉ trả lịch sử thuộc điểm trạm của tài khoản.
@@ -55,10 +57,19 @@
     }).join('\n');
   }
 
+  /** Ngày sinh, giới, địa chỉ lưu trong vitalsJson của bản ghi nhập từ báo cáo. */
+  function extra(log) {
+    let v = {};
+    try { v = log.vitalsJson ? JSON.parse(log.vitalsJson) : {}; } catch (e) { v = {}; }
+    const who = [log.patientName, v.dob ? 'SN ' + v.dob : '', v.gender, v.address].filter(Boolean).join(' · ');
+    return who && (v.dob || v.address) ? `<div class="phx-meta">${esc(who)}</div>` : '';
+  }
+
   function renderItem(log) {
     const block = (k, v) => v ? `<div class="phx-k">${esc(k)}</div><div class="phx-v">${esc(v)}</div>` : '';
     return `<div class="phx-item">
       <div><span class="phx-when">${esc(log.callDate || '')} ${esc(log.callTime || '')}</span></div>
+      ${extra(log)}
       <div class="phx-meta">${esc(log.stationName || log.stationCode || '')}${log.operatorName ? ' · Cán bộ: ' + esc(log.operatorName) : ''}${log.signerName ? ' · Kê đơn: ' + esc(log.signerName) : ''}</div>
       ${block('Chẩn đoán', log.diagnosis)}
       ${block('Diễn biến lâm sàng', log.clinicalNotes)}
@@ -81,18 +92,30 @@
     const status = box.querySelector('.phx-status');
     const list = box.querySelector('.phx-list');
     const inputId = box.dataset.idcardInput;
+    const nameInputId = box.dataset.nameInput;
     let lastId = '';
     let seq = 0;
 
-    const currentId = () => {
+    const currentCard = () => {
       const el = inputId ? document.getElementById(inputId) : null;
       return String((el && el.value) || '').replace(/\s+/g, '').toUpperCase();
+    };
+    const currentName = () => {
+      const el = nameInputId ? document.getElementById(nameInputId) : null;
+      return String((el && el.value) || '').replace(/\s+/g, ' ').trim();
+    };
+    // Khoá tra cứu: ưu tiên số thẻ, thiếu thẻ thì theo họ tên.
+    const currentId = () => {
+      const card = currentCard();
+      if (card) return 'id:' + card;
+      const name = currentName();
+      return name.length >= 4 ? 'name:' + name : '';
     };
 
     async function load(force) {
       const id = currentId();
       if (!id) {
-        status.textContent = 'Chưa có số BHYT/CCCD để tra cứu.';
+        status.textContent = nameInputId ? 'Chưa có số BHYT/CCCD hoặc họ tên để tra cứu.' : 'Chưa có số BHYT/CCCD để tra cứu.';
         list.innerHTML = '';
         lastId = '';
         return;
@@ -103,7 +126,9 @@
       status.textContent = 'Đang tra cứu...';
       try {
         const t = token();
-        const res = await fetch('/api/call-logs?limit=50&patientId=' + encodeURIComponent(id), {
+        const byName = id.startsWith('name:');
+        const query = byName ? 'patientName=' + encodeURIComponent(id.slice(5)) : 'patientId=' + encodeURIComponent(id.slice(3));
+        const res = await fetch('/api/call-logs?limit=50&' + query, {
           headers: t ? { Authorization: 'Bearer ' + t } : {}
         });
         const data = await res.json().catch(() => null);
@@ -115,7 +140,8 @@
         }
         // Lượt đang gọi (chưa có đơn) vẫn hiện, nhưng xếp theo thời gian mới nhất trước.
         const logs = (data.callLogs || []).filter(l => l.diagnosis || l.prescription || l.clinicalNotes || l.doctorAdvice);
-        status.textContent = logs.length ? `${logs.length} lần khám đã lưu` : 'Chưa có lần khám nào được lưu.';
+        const how = byName ? ' (theo họ tên, đối chiếu ngày sinh)' : '';
+        status.textContent = logs.length ? `${logs.length} lần khám đã lưu${how}` : 'Chưa có lần khám nào được lưu' + how + '.';
         list.innerHTML = logs.map(renderItem).join('');
       } catch (err) {
         if (my === seq) status.textContent = 'Không kết nối được máy chủ để tra cứu.';
@@ -126,6 +152,10 @@
     const el = inputId ? document.getElementById(inputId) : null;
     if (el) {
       el.addEventListener('change', () => load(false));
+    }
+    const nameEl = nameInputId ? document.getElementById(nameInputId) : null;
+    if (nameEl) nameEl.addEventListener('change', () => load(false));
+    if (el) {
       // Số thẻ được điền bằng mã (người dân tự nhập ở đầu bên kia) thì kiểm tra định kỳ nhẹ.
       setInterval(() => { if (box.offsetParent !== null && currentId() !== lastId) load(false); }, 4000);
     }
