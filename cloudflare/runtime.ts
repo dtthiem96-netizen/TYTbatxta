@@ -42,14 +42,29 @@ export interface R2ObjectBodyLike extends R2ObjectLike {
   text(): Promise<string>;
   json<T = unknown>(): Promise<T>;
 }
+export interface R2UploadedPartLike {
+  partNumber: number;
+  etag: string;
+}
+export interface R2MultipartUploadLike {
+  uploadId: string;
+  uploadPart(partNumber: number, value: ArrayBuffer): Promise<R2UploadedPartLike>;
+  complete(parts: R2UploadedPartLike[]): Promise<R2ObjectLike>;
+  abort(): Promise<void>;
+}
 export interface R2BucketLike {
-  get(key: string): Promise<R2ObjectBodyLike | null>;
+  get(key: string, options?: { range?: { offset: number; length: number } }): Promise<R2ObjectBodyLike | null>;
   head(key: string): Promise<R2ObjectLike | null>;
   put(
     key: string,
     value: ArrayBuffer | ArrayBufferView | string | ReadableStream | Blob,
     options?: { customMetadata?: Record<string, string>; httpMetadata?: { contentType?: string } }
   ): Promise<R2ObjectLike | null>;
+  createMultipartUpload(
+    key: string,
+    options?: { customMetadata?: Record<string, string>; httpMetadata?: { contentType?: string } }
+  ): Promise<R2MultipartUploadLike>;
+  resumeMultipartUpload(key: string, uploadId: string): R2MultipartUploadLike;
   delete(key: string | string[]): Promise<void>;
   list(options?: { prefix?: string; cursor?: string; limit?: number }): Promise<{
     objects: R2ObjectLike[];

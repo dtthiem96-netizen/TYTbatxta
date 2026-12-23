@@ -35,6 +35,7 @@ import video from "../netlify/functions/video";
 import views from "../netlify/functions/views";
 import vitals from "../netlify/functions/vitals";
 import migrate from "./migrate";
+import { handleNewsVideo, streamVideo } from "./news-video";
 
 type Handler = (req: Request) => Response | Promise<Response>;
 
@@ -102,6 +103,20 @@ function primeProcessEnv(env: Env) {
   }
 }
 
+/**
+ * Tuyến chỉ có trên Cloudflare: tải video lớn kèm bản tin và phát video thẳng từ
+ * R2. Trả null thì chạy tiếp hàm gốc.
+ */
+async function cloudflareOnly(req: Request, env: Env, pathname: string): Promise<Response | null> {
+  if (pathname === "/api/news-video") return handleNewsVideo(req, env);
+  if (pathname === "/api/video") return streamVideo(req, env);
+  // Hàm attachment gốc đọc trọn tệp vào bộ nhớ; video bản tin quá lớn cho lối đó.
+  if (pathname === "/api/attachment" && /^NV_/.test(new URL(req.url).searchParams.get("id") || "")) {
+    return jsonError("File not found", 404);
+  }
+  return null;
+}
+
 /** Đường dẫn trả tệp (video, tệp đính kèm) cần hỗ trợ tải từng đoạn. */
 const RANGE_PATHS = new Set(["/api/video", "/api/attachment"]);
 
@@ -157,13 +172,15 @@ export default {
       return env.ASSETS.fetch(request);
     }
 
-    const handler = resolveHandler(url.pathname);
-    if (!handler) return jsonError("Không tìm thấy API.", 404);
-
+    const clean = url.pathname.replace(/\/+$/, "");
     primeProcessEnv(env);
     try {
+      const own = await runInScope(env, ctx, () => cloudflareOnly(request, env, clean));
+      if (own) return own;
+
+      const handler = resolveHandler(url.pathname);
+      if (!handler) return jsonError("Không tìm thấy API.", 404);
       const res = await runInScope(env, ctx, async () => handler(asNetlifyRequest(request)));
-      const clean = url.pathname.replace(/\/+$/, "");
       return RANGE_PATHS.has(clean) ? await withRange(request, res) : res;
     } catch (err) {
       console.error("Lỗi API", url.pathname, err);
