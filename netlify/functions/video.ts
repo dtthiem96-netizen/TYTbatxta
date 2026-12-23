@@ -5,7 +5,7 @@ import { safeId } from "../lib/guard.js";
  * Metadata của Netlify Blobs có kiểu Record<string, unknown>, nên contentType
  * phải được kiểm tra là chuỗi trước khi đưa vào header của Response.
  */
-const asMime = (value: unknown, fallback: string) =>
+export const asMime = (value: unknown, fallback: string) =>
   typeof value === "string" && value.trim() ? value.trim().toLowerCase() : fallback;
 
 /* Module 0: Content-Type do người tải lên tự khai không còn được tin. Chỉ các
@@ -17,7 +17,7 @@ const asMime = (value: unknown, fallback: string) =>
 const INLINE_SAFE = /^(application\/pdf|image\/(png|jpeg|gif|webp)|video\/(mp4|webm|ogg|quicktime)|audio\/(mpeg|mp4|ogg|webm|wav)|text\/plain)$/;
 const DOWNLOAD_OK = /^application\/(msword|vnd\.openxmlformats-officedocument\.[a-z.]+|vnd\.ms-excel|vnd\.ms-powerpoint)$/;
 
-function servedHeaders(mime: string, id: string): Record<string, string> {
+export function servedHeaders(mime: string, id: string): Record<string, string> {
   const safeName = id.replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 120) || "tep";
   const inline = INLINE_SAFE.test(mime);
   const type = inline || DOWNLOAD_OK.test(mime) ? mime : "application/octet-stream";

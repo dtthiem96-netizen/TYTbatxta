@@ -164,11 +164,38 @@ function cleanAttachments(value: unknown): string | null {
     const list = JSON.parse(String(value));
     if (!Array.isArray(list)) return null;
     const kept = list
-      .map((a: any) => ({ name: plainText(a && a.name, 255), url: safeUrl(a && a.url) }))
+      .map((a: any) => {
+        const item: { name: string; url: string; poster?: string } = { name: plainText(a && a.name, 255), url: safeUrl(a && a.url) };
+        // Ảnh bìa của video kèm bản tin.
+        const poster = safeUrl(a && a.poster);
+        if (poster) item.poster = poster;
+        return item;
+      })
       .filter((a) => a.url);
     return kept.length ? JSON.stringify(kept) : null;
   } catch {
     return null;
+  }
+}
+
+/** Mã các video tải lên kèm bản tin (NV_..., xem cloudflare/news-video.ts). */
+function newsVideoIds(attachments: unknown): string[] {
+  return [...String(attachments || "").matchAll(/\/api\/video\?id=(NV_[A-Za-z0-9-]+)/g)].map((m) => m[1]);
+}
+
+/**
+ * Xoá tệp video không còn bản tin nào dùng, để kho không đầy dần vì các tệp hàng
+ * trăm MB. Lỗi xoá tệp không làm hỏng thao tác chính (bản tin đã lưu/xoá xong).
+ */
+async function dropUnusedNewsVideos(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  try {
+    const rows = await db.select({ attachments: news.attachments }).from(news);
+    const used = new Set(rows.flatMap((r) => newsVideoIds(r.attachments)));
+    const store = getStore("videos");
+    for (const id of ids) if (!used.has(id)) await store.delete(id);
+  } catch (err: any) {
+    console.error("cms: không xoá được video cũ của bản tin", err?.name || "Error");
   }
 }
 
@@ -482,7 +509,11 @@ export default async (req: Request) => {
         : canEditContent(ctx);
       if (!allowed) return deny();
       const key = type === "siteConfigs" ? siteConfigs.id : table.id;
+      const oldVideos = type === "news"
+        ? newsVideoIds((await db.select().from(news).where(eq(news.id, id)))[0]?.attachments)
+        : [];
       await db.delete(table).where(eq(key, id));
+      await dropUnusedNewsVideos(oldVideos);
       return json({ success: true });
     }
 
@@ -533,6 +564,9 @@ export default async (req: Request) => {
     const existing = await db.select().from(table).where(eq(key, id));
     if (existing.length > 0) {
       await db.update(table).set(record).where(eq(key, id));
+      if (type === "news" && "attachments" in record) {
+        await dropUnusedNewsVideos(newsVideoIds((existing[0] as typeof news.$inferSelect).attachments));
+      }
     } else {
       await db.insert(table).values({ ...record, id });
     }

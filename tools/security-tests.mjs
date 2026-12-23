@@ -591,6 +591,79 @@ await check("FILE-09", "Tệp cũ (tải lên trước Module 0, không có nhã
   const v = await call("cms", { method: "POST", as: "editor", body: { action: "upload_chunk", id: "VID_T1", index: 0, total: 1, chunk: "data:video/mp4;base64,BBBB", mimeType: "video/mp4" } });
   return { ok: a.status === 200 && i.status === 200 && /image\/jpeg/.test(i.headers.get("content-type") || "") && v.status === 200 && v.data.complete === true, detail: `PDF cũ=${a.status}, ảnh cũ=${i.status}, sửa video=${v.status}` };
 });
+
+/* Video lớn kèm bản tin (cloudflare/news-video.ts), chạy với R2 giả trong bộ nhớ. */
+await esbuild.build({
+  entryPoints: [path.join(ROOT, "cloudflare/news-video.ts")], bundle: true, platform: "node", format: "esm",
+  outfile: path.join(OUT, "news-video.mjs"), plugins: [stubPlugin], nodePaths: [path.join(ROOT, "node_modules")],
+  external: ["@electric-sql/pglite"], logLevel: "silent",
+  banner: { js: "import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);" }
+});
+const newsVideo = await import(pathToFileURL(path.join(OUT, "news-video.mjs")).href);
+const r2 = new Map();
+const r2Uploads = new Map();
+const r2Upload = (key, uploadId) => ({
+  uploadId,
+  async uploadPart(n, data) { r2Uploads.get(uploadId).parts.set(n, Buffer.from(data)); return { partNumber: n, etag: `e${n}` }; },
+  async complete(parts) {
+    const up = r2Uploads.get(uploadId);
+    if (!up || up.key !== key) throw new Error("NoSuchUpload");
+    const data = Buffer.concat(parts.map((p) => up.parts.get(p.partNumber)));
+    r2.set(key, { data, ...up.options }); r2Uploads.delete(uploadId);
+    return { size: data.length };
+  },
+  async abort() { r2Uploads.delete(uploadId); }
+});
+const videoEnv = { BLOBS: {
+  async head(k) { const o = r2.get(k); return o ? { size: o.data.length, etag: "x", customMetadata: o.customMetadata } : null; },
+  async get(k, o) { const { data } = r2.get(k); return { body: o?.range ? data.subarray(o.range.offset, o.range.offset + o.range.length) : data }; },
+  async createMultipartUpload(key, options) { const id = `U${r2Uploads.size + 1}`; r2Uploads.set(id, { key, options, parts: new Map() }); return r2Upload(key, id); },
+  resumeMultipartUpload: r2Upload,
+  async delete(k) { r2.delete(k); }
+} };
+const nv = async (as, method, query, body) => {
+  const headers = as ? { authorization: `Bearer ${tokenFor(as)}` } : {};
+  const res = await newsVideo.handleNewsVideo(new Request(`https://test.local/api/news-video?${query}`, { method, headers, body: Buffer.isBuffer(body) ? body : JSON.stringify(body) }), videoEnv);
+  return { status: res.status, data: await res.json() };
+};
+await check("FILE-11", "Video bản tin: chỉ Quản trị/Biên tập viên tải lên; sai loại, quá 2 GB, mã tệp tự đặt đều bị từ chối", async () => {
+  const mp4 = { size: 10, mimeType: "video/mp4", fileName: "a.mp4" };
+  const got = [
+    (await nv(null, "POST", "action=create", mp4)).status,
+    (await nv("stationA", "POST", "action=create", mp4)).status,
+    (await nv("editor", "POST", "action=create", { ...mp4, mimeType: "text/html" })).status,
+    (await nv("editor", "POST", "action=create", { ...mp4, size: 2 ** 31 + 1 })).status,
+    (await nv("editor", "PUT", "action=part&id=VD1&uploadId=U1&part=1", Buffer.from("x"))).status
+  ];
+  return { ok: got.join() === "401,403,415,413,400", detail: got.join(" ") };
+});
+await check("FILE-12", "Video bản tin: tải nhiều phần rồi ghép đúng, gửi lại lệnh ghép không lỗi, phát theo đoạn", async () => {
+  const { data: up } = await nv("editor", "POST", "action=create", { size: 6, mimeType: "video/quicktime", fileName: "a.mov" });
+  const parts = [];
+  for (const [i, s] of ["abc", "def"].entries()) parts.push((await nv("editor", "PUT", `action=part&id=${up.id}&uploadId=${up.uploadId}&part=${i + 1}`, Buffer.from(s))).data);
+  const done = await nv("editor", "POST", "action=complete", { id: up.id, uploadId: up.uploadId, parts });
+  const again = await nv("editor", "POST", "action=complete", { id: up.id, uploadId: up.uploadId, parts });
+  const seg = await newsVideo.streamVideo(new Request(`https://test.local${done.data.url}`, { headers: { range: "bytes=2-3" } }), videoEnv);
+  const text = await seg.text();
+  return { ok: done.status === 200 && again.data.url === done.data.url && seg.status === 206 && text === "cd" && seg.headers.get("content-range") === "bytes 2-3/6" && seg.headers.get("content-type") === "video/mp4", detail: `ghép=${done.status}/${again.status}, đoạn=${seg.status} "${text}"` };
+});
+await check("FILE-13", "Gỡ video khỏi bản tin hoặc xoá bản tin thì xoá tệp; tệp còn bài khác dùng thì giữ", async () => {
+  const { getStore } = await import(pathToFileURL(path.join(WORK, "stub-blobs.mjs")).href);
+  const store = getStore("videos");
+  for (const id of ["NV_a", "NV_b"]) await store.set(id, new Blob(["v"]), {});
+  const atts = (...ids) => JSON.stringify(ids.map((id) => ({ name: id, url: `/api/video?id=${id}`, poster: "/api/attachment?id=P1" })));
+  const save = (id, attachments) => call("cms", { method: "POST", as: "editor", body: { action: "save", type: "news", data: { id, title: "T", date: "1", ts: 1, attachments } } });
+  const has = async (id) => Boolean(await store.getMetadata(id));
+  await save("NT1", atts("NV_a", "NV_b")); await save("NT2", atts("NV_b"));
+  const kept = (await pg.query("select attachments from news where id='NT1'")).rows[0].attachments;
+  await save("NT1", atts("NV_b"));
+  const s1 = [await has("NV_a"), await has("NV_b")];
+  await call("cms", { method: "POST", as: "editor", body: { action: "delete", type: "news", id: "NT1" } });
+  const s2 = await has("NV_b");
+  await call("cms", { method: "POST", as: "editor", body: { action: "delete", type: "news", id: "NT2" } });
+  const s3 = await has("NV_b");
+  return { ok: kept.includes("poster") && !s1[0] && s1[1] && s2 && !s3, detail: `gỡ=${s1}, xoá bài 1=${s2}, xoá bài 2=${s3}` };
+});
 await check("FILE-10", "Phiếu tệp riêng tư qua ?token= (cho thẻ <img>) cũng phải đúng quyền", async () => {
   const ok = await call("attachment", { path: `attachment?id=PRIV_A1&token=${tokenFor("stationA")}` });
   const no = await call("attachment", { path: `attachment?id=PRIV_A1&token=${tokenFor("stationB")}` });
